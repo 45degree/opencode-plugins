@@ -1,0 +1,169 @@
+# cpp-arch-check 配置模板
+# 复制到「被检查项目的根目录」（所有相对路径以本文件所在目录为基准），
+# 按 references/config-setup.md 的步骤逐段填写。注释掉的块按需解开。
+# 注意：本模板默认只启用一组基础规则，其余规则先注释，确认 status != 2 后再逐段打开。
+
+version = 1
+compile_commands = "build/compile_commands.json"
+output = "build/reports/cpp-arch-check.json"
+
+# 不参与规则判断的目录（编译仍可能需要读它们）。
+exclude_dirs = [
+    "vendor",
+    "third_party",
+    "build/generated",
+]
+
+# ---------------------------------------------------------------------------
+# 1. 归属：先用 suggest-ownership 起草，再逐项核对
+# ---------------------------------------------------------------------------
+
+# include_layout 要按 package/group/external/standard 分组，
+# 组件必须有 package，否则会报 unattributed_include 覆盖缺口。
+[packages.pkg]
+
+[components.pkg_core]
+package = "pkg"
+headers = ["include/pkg_core.hpp"]
+sources = ["src/pkg_core.cpp"]
+# 多头组件且启用 own_header_first 时必填：
+# own_headers = { "src/pkg_core.cpp" = "include/pkg_core.hpp" }
+# private_patterns = ["*_Imp", "detail_*"]
+# subordinate_to = "pkg_parent"
+# allow = ["pkg_util", { unit = "pkg_io", components = ["pkg_io_reader"] }]
+# header_kinds = { "include/pkg_core_detail.hpp" = "fragment" }
+
+[components.pkg_util]
+package = "pkg"
+headers = ["include/pkg_util.hpp"]
+sources = ["src/pkg_util.cpp"]
+
+# ---------------------------------------------------------------------------
+# 2. 聚合层次（dependency_graph / include_policy / directory_layout / application 需要）
+# ---------------------------------------------------------------------------
+
+# 需要包组时，把下面两行加进上面已声明的 [packages.pkg] 表（不要重复定义表）：
+#   group = "pkgg"
+#   allow = ["pkg_util"]
+#
+# [package_groups.pkgg]
+# allow = []
+#
+# [release_units.myapp]
+# kind = "application"     # library | third_party | legacy | application
+
+# ---------------------------------------------------------------------------
+# 3. 规则：出现即启用；components 可限定范围
+# ---------------------------------------------------------------------------
+
+[checks.own_header_first]
+enabled = true
+
+[checks.include_guards]
+enabled = true
+# pragma_once = true               # 默认接受顶层 #pragma once
+# pattern = "INCLUDED_{STEM}"
+# external_guards = false
+
+[checks.header_isolation]
+enabled = true
+
+[checks.source_layout]
+enabled = true
+# using_outside_function = true
+# class_inline_definitions = true
+# qualified_free_definitions = true
+# declaration_order = true
+
+[checks.include_layout]
+enabled = true
+# angle_brackets = true
+# directories = false
+# order = true
+# alphabetical = true
+# duplicate = true
+# groups = ["package", "group", "external", "standard"]
+
+# [checks.external_definition_declared]
+# enabled = true
+# [checks.cross_component_definition]
+# enabled = true
+# [checks.local_redeclaration]
+# enabled = true
+# strict = false
+# [checks.cross_component_friends]
+# enabled = true
+# [checks.component_boundaries]
+# enabled = true
+# [checks.transitive_include]
+# enabled = true
+# [checks.dynamic_global_initialization]
+# enabled = true
+# [checks.component_cycles]
+# enabled = true
+# [checks.dependency_graph]
+# enabled = true
+# [checks.include_policy]
+# enabled = true
+# [checks.directory_layout]
+# enabled = true
+# [checks.application]
+# enabled = true
+# [checks.naming]
+# enabled = true
+# [checks.test_drivers]
+# enabled = true
+# count = 1
+# suffix = ".t.cpp"
+# [checks.protocol_class]
+# enabled = true
+# [checks.procedural_interface]
+# enabled = true
+
+# ---------------------------------------------------------------------------
+# 4. 约定覆盖（默认即书中约定；legacy / third_party 默认不套用）
+# ---------------------------------------------------------------------------
+
+# [conventions]
+# pairing = "same_root"            # off | same_root | strict
+# directory = "{package}"
+# entry_suffix = ".m.cpp"
+# enterprise_namespace = "mycorp"
+# component_file = "{package}_{base}"
+# entity_pattern = "{base}*"
+# macro_pattern = "{component_upper}*"
+# test_driver = "{component}.t.cpp"
+# infer_subordinates = true
+# private_extra_underscore = true
+
+# ---------------------------------------------------------------------------
+# 5. 专项声明
+# ---------------------------------------------------------------------------
+
+# [protocols]
+# geometry = ["geo::Shape"]
+#
+# [procedural_interfaces.clayer]
+# components = { c_geo = "geometry" }
+# template_counterparts = ["geometry"]
+#
+# [test_drivers.pkg_core_t]
+# component = "pkg_core"
+# sources = ["src/pkg_core.t.cpp"]
+
+# ---------------------------------------------------------------------------
+# 6. 可选提示：不影响退出码与覆盖
+# ---------------------------------------------------------------------------
+
+# [hints.unnecessary_includes]
+# enabled = true
+# [hints.header_coupling]
+# enabled = true
+# [hints.multiple_public_classes]
+# enabled = true
+# [hints.interface_differences]
+# enabled = true
+# [hints.test_resources]
+# enabled = true
+# [hints.reachability]
+# enabled = true
