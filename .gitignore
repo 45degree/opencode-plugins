@@ -1,0 +1,15 @@
+.agents/skills
+/.scratch/
+
+.DS_Store
+
+.pixi/
+__pycache__/
+*.pyc
+dist/
+build/
+*.egg-info/
+
+.workbuddy/
+
+assets/

@@ -1,0 +1,184 @@
+import argparse
+from importlib.metadata import version
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import tomllib
+
+from .analysis.runner import run
+from .inputs.config import Config, OutputConflict, parse_config, resolve_path
+from .inputs.ownership import draft_ownership
+
+
+def _new_report() -> dict:
+    return {
+        "schema_version": 1,
+        "status": "error",
+        "checks": {},
+        "translation_units": {"analyzed": 0, "failed": 0},
+        "compilation": {
+            "entries": {
+                "total": 0,
+                "analyzed": 0,
+                "failed": 0,
+                "invalid": 0,
+                "excluded": 0,
+                "reused": 0,
+            }
+        },
+        "findings": [],
+        "diagnostics": [],
+    }
+
+
+def _write_report(output: Path, report: dict) -> None:
+    _write_text(
+        output, json.dumps(report, ensure_ascii=True, indent=2, sort_keys=True) + "\n"
+    )
+
+
+def _write_text(output: Path, text: str) -> None:
+    output.parent.mkdir(parents=True, exist_ok=True)
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=output.parent, delete=False
+        ) as stream:
+            temporary = Path(stream.name)
+            stream.write(text)
+        os.replace(temporary, output)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
+def _write_draft(output: Path, text: str) -> None:
+    """Create the draft file; an existing path, symlink included, is refused."""
+    # O_EXCL fails for any existing entry, so neither a symlink nor a file
+    # created meanwhile can be replaced. No temporary file replaces anything.
+    descriptor = os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8", newline="") as stream:
+            stream.write(text)
+    except BaseException:
+        # The file was created here and holds no complete draft.
+        output.unlink(missing_ok=True)
+        raise
+
+
+def _suggest_ownership(options, config_file: Path, config: Config) -> int:
+    """Print the draft, or create it where nothing exists yet."""
+    draft = draft_ownership(
+        config_file,
+        config_file.read_bytes().decode("utf-8"),
+        config,
+        options.cmake_api,
+    )
+    if options.output is None:
+        sys.stdout.write(draft)
+        return 0
+    # The comparison follows symlinks; the write refuses any existing path.
+    if options.output.resolve() in {config_file, config.database, config.output}:
+        raise OutputConflict(
+            "the draft would replace the configuration, the compilation database"
+            " or the report"
+        )
+    try:
+        _write_draft(options.output, draft)
+    except FileExistsError:
+        raise OutputConflict(
+            f"{options.output} already exists; the draft is never written over an"
+            " existing file"
+        ) from None
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Check physical dependencies between C++ components. Without a"
+            " command, the configured checks run."
+        )
+    )
+    parser.add_argument(
+        "--version", action="version", version=f"%(prog)s {version('cpp-arch-check')}"
+    )
+    parser.add_argument(
+        "--config", required=True, type=Path, help="path to the TOML configuration"
+    )
+    commands = parser.add_subparsers(
+        dest="command", metavar="COMMAND", title="commands", required=False
+    )
+    draft = commands.add_parser(
+        "suggest-ownership",
+        usage="cpp-arch-check --config CONFIG suggest-ownership [--cmake-api DIR] [--output FILE]",
+        help="draft component and package ownership for undeclared files",
+        description=(
+            "Print the configuration followed by proposed [components.*] and "
+            "[packages.*] tables for compiled sources whose ownership is "
+            "unambiguous. Reads the compilation database, an existing CMake "
+            "File API reply and the compiled sources; never runs CMake or a "
+            "build. Declared ownership is kept unchanged and files needing a "
+            "human decision are listed, not proposed. A version 1 configuration "
+            "with only compile_commands, output and exclude_dirs is enough to "
+            "draft from; the checks themselves still require components and an "
+            "enabled check."
+        ),
+    )
+    draft.add_argument(
+        "--cmake-api",
+        type=Path,
+        metavar="DIR",
+        help=(
+            "build directory whose CMake File API reply (codemodel v2) is read;"
+            " default: the reply beside the compilation database, when present"
+        ),
+    )
+    draft.add_argument(
+        "--output",
+        type=Path,
+        metavar="FILE",
+        help=(
+            "create the draft here instead of printing it; an existing path is"
+            " never replaced and the configuration, the compilation database and"
+            " the report are refused. Paths stay relative to the configuration"
+            " directory, so keep the draft beside it"
+        ),
+    )
+    options = parser.parse_args(argv)
+    drafting = options.command == "suggest-ownership"
+    output = None
+    report = _new_report()
+    try:
+        config_file = options.config.resolve()
+        with config_file.open("rb") as stream:
+            document = tomllib.load(stream)
+        output = resolve_path(config_file.parent, document.get("output"), "output")
+        if output == config_file:
+            raise OutputConflict("output conflicts with the config")
+        config = parse_config(document, config_file, output, allow_empty=drafting)
+        if drafting:
+            return _suggest_ownership(options, config_file, config)
+        status = run(config, report)
+    except OutputConflict as error:
+        print(f"cpp-arch-check: {error}", file=sys.stderr)
+        return 2
+    except (OSError, ValueError, RuntimeError, ImportError) as error:
+        report["diagnostics"].append({"code": "run_error", "message": str(error)})
+        print(f"cpp-arch-check: {error}", file=sys.stderr)
+        status = 2
+
+    # The draft command writes nothing but the draft it was asked for.
+    if output is not None and not drafting:
+        try:
+            _write_report(output, report)
+        except OSError as error:
+            print(f"cpp-arch-check: cannot write {output}: {error}", file=sys.stderr)
+            return 2
+    return status
+
+
+if __name__ == "__main__":
+    sys.exit(main())

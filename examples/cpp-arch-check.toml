@@ -1,0 +1,22 @@
+version = 1
+compile_commands = "build/compile_commands.json"
+output = "build/reports/cpp-arch-check.json"
+exclude_dirs = ["vendor", "build/generated"]
+
+[checks.own_header_first]
+enabled = true
+
+[checks.component_cycles]
+enabled = true
+
+[checks.transitive_include]
+enabled = true
+
+[components.core]
+headers = ["include/core.hpp", "include/detail.hpp"]
+sources = ["src/core.cpp", "src/detail.cpp"]
+own_headers = { "src/core.cpp" = "include/core.hpp", "src/detail.cpp" = "include/detail.hpp" }
+
+[components.utility]
+headers = ["include/utility.hpp"]
+sources = ["src/utility.cpp"]
