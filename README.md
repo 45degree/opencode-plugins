@@ -10,23 +10,22 @@
 pixi run cpp-arch-check --config /path/to/cpp-arch-check.toml
 ```
 
-### 平台 wheel
+### 平台 pyz
 
-`pixi run wheel` 构建的是平台专用 wheel，内含该 Pixi 环境的 Python `clang` 绑定、`libclang` 和 Clang 内建头文件，目标机器不需要另装 LLVM：
+`pixi run pyz` 产出单文件自包含 zipapp：setuptools 先打平台 wheel（仅作中间产物），平台修复工具把 `libclang` 及其动态依赖捆绑进包，再用 shiv 压成 `dist/cpp-arch-check-<版本>-<平台>.pyz`。pyz 内嵌 libclang 与 Clang 内建头，目标机器不需要另装 LLVM，**本机任意 Python 3 都能直接运行**：
 
 ```sh
-pixi run wheel
-# 使用与构建 wheel 相同的 Python 版本
-python3.15 -m venv .venv
-.venv/bin/python -m pip install dist/cpp_arch_check-0.3.1-*.whl
-.venv/bin/cpp-arch-check --config /path/to/cpp-arch-check.toml
+pixi run pyz
+python3 dist/cpp-arch-check-0.3.1-macosx_11_0_arm64.pyz --config /path/to/cpp-arch-check.toml
 ```
+
+首次运行会把包解压到 `~/.cache/shiv`（可用 `SHIV_ROOT` 指定其他位置）；Windows 的 shebang 无效，用 `python <pyz>` 调用。
 
 `pixi.toml` 声明支持 `linux-64`、`osx-64`、`osx-arm64` 和 `win-64`。
 
-仓库按分支分工：**`cpp-architecture-tools` 只有本工具的源码**，`main` 只有 skill 文件与编译好的 wheel。`.github/workflows/cpp-architecture-wheels.yml` 只存在于 `cpp-architecture-tools`：**每次向该分支推送**都会在 linux-64、osx-arm64、win-64 三个平台各跑一次 `pixi run wheel` + 干净 venv 冒烟测试，随后 `publish` job **检出 `main`**，把三个 wheel 提交到 `main:skills/cpp-architecture/scripts/`。回写提交只碰 `skills/**`、带 `[skip ci]`，且 workflow 不在 `main`、push 分支过滤只匹配 tools，因此不会自激触发；若 `main` 有分支保护，需要给 `GITHUB_TOKEN` 放行。
+仓库按分支分工：**`cpp-architecture-tools` 只有本工具的源码**，`main` 只有 skill 文件与编译好的 pyz。`.github/workflows/cpp-architecture-wheels.yml` 只存在于 `cpp-architecture-tools`：**每次向该分支推送**都会在 linux-64、osx-arm64、win-64 三个平台各跑一次 `pixi run pyz` + 真实分析冒烟测试，随后 `publish` job **检出 `main`**，把三个 pyz 提交到 `main:skills/cpp-architecture/scripts/`。回写提交只碰 `skills/**`、带 `[skip ci]`，且 workflow 不在 `main`、push 分支过滤只匹配 tools，因此不会自激触发；若 `main` 有分支保护，需要给 `GITHUB_TOKEN` 放行。
 
-本地调试可在本分支执行 `pixi run wheel`，再手动把 `dist/*.whl` 拷到 `main` 分支的 `skills/cpp-architecture/scripts/`。wheel 只在构建它的平台/架构上可用；`pixi run wheel` 已自动调用对应平台的 `auditwheel`、`delocate-wheel` 或 `delvewheel` 修复 native 依赖。skill 侧的 `scripts/install.py` 会按平台挑选 wheel 并装进 `scripts/.venv`（wheel 的 ABI 标签是 cp315，需 3.15 解释器）。开发环境仍可用 `LIBCLANG_FILE` 或 `CLANG_RESOURCE_DIR` 覆盖内置路径。设置 `CPP_ARCH_CHECK_PURE=1` 可以跳过 native 打包，生成纯 Python 开发 wheel，但它不具备自包含能力。
+本地调试可在本分支执行 `pixi run pyz`，再手动把 `dist/*.pyz` 拷到 `main` 分支的 `skills/cpp-architecture/scripts/`。pyz 同样只在构建它的平台/架构上可用（libclang 是平台二进制）；native 依赖的捆绑仍由 `auditwheel`、`delocate-wheel` 或 `delvewheel` 完成。开发环境仍可用 `LIBCLANG_FILE` 或 `CLANG_RESOURCE_DIR` 覆盖内置路径。设置 `CPP_ARCH_CHECK_PURE=1` 可以跳过 native 打包，生成纯 Python 开发 wheel（仅作 shiv 打包的输入），但它不具备自包含能力。
 
 待检查项目仍需提供自己的编译数据库、系统或标准库头文件，以及用到的第三方和生成头文件。
 
@@ -126,7 +125,7 @@ python3.15 -m venv .venv
 pixi install
 pixi run cpp-arch-check --config /path/to/cpp-arch-check.toml
 pixi run test
-pixi run wheel
+pixi run pyz
 ```
 
-`pixi run cpp-arch-check` 使用开发环境中的可编辑安装。`pixi run wheel` 用 setuptools 构建平台 wheel，把 Python 绑定、`libclang` 和 Clang 内建头文件一起写入 `dist/`。
+`pixi run cpp-arch-check` 使用开发环境中的可编辑安装。`pixi run pyz` 用 setuptools 构建平台 wheel 并捆绑 `libclang`，再用 shiv 打成 `dist/` 下的单文件 pyz。

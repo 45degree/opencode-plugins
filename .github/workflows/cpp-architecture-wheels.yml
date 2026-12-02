@@ -1,11 +1,12 @@
-name: cpp-architecture wheels
+name: cpp-architecture pyz
 
 # 仓库分两个分支，互不混放：
 #   cpp-architecture-tools : 只有 cpp-arch-check 的源码（本 workflow 也只在这里）
-#   main                   : 只有 skill 文件与编译好的 wheel
+#   main                   : 只有 skill 文件与编译好的 pyz
 #
-# 每次 push 到 tools 分支 -> 三平台构建平台专用 wheel -> publish job 检出 main，
-# 把 wheel 提交到 main:skills/cpp-architecture/scripts/，让 skill 自带可运行的检查器。
+# 每次 push 到 tools 分支 -> 三平台用 shiv 打包自包含 zipapp（pyz，内嵌 libclang）
+# -> publish job 检出 main，把 pyz 提交到 main:skills/cpp-architecture/scripts/，
+# 让 skill 自带可直接运行的检查器（本机任意 Python 3，无需安装步骤）。
 #
 # 防自激：本 workflow 只存在于 tools 分支，push 的分支过滤也只匹配 tools；
 # 回写提交发生在 main，不会触发本 workflow。commit message 的 [skip ci] 是第二道保险。
@@ -16,14 +17,14 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: cpp-architecture-wheels-${{ github.ref }}
+  group: cpp-architecture-pyz-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
   contents: write
 
 env:
-  # wheel 在 skill 分支里的落点，以及要回写的目标分支。
+  # pyz 在 skill 分支里的落点，以及要回写的目标分支。
   SKILL_SCRIPTS: skills/cpp-architecture/scripts
   SKILL_BRANCH: main
 
@@ -54,83 +55,90 @@ jobs:
           # pixi.lock 里钉死了各平台的具体版本；用 --locked 保证三平台装到同一份解析结果。
           locked: true
 
+      # build_pyz.py：setuptools 打平台 wheel（中间产物），auditwheel/delocate/delvewheel
+      # 把 libclang 及其动态依赖捆绑进包，再用 shiv 压成单文件 pyz。
       # 不跑 `pixi run test`：该任务依赖 editable install，在 Python 3.15 的
-      # setuptools build_editable 路径上不稳定。校验放在下面的「wheel 装进干净 venv」一步。
-      - name: Build platform wheel
-        run: pixi run wheel
+      # setuptools build_editable 路径上不稳定。校验放在下面的真实分析冒烟一步。
+      - name: Build pyz
+        run: pixi run pyz
 
-      # 构建产物必须能装进干净的解释器，否则说明 delocate/auditwheel/delvewheel 修复失败。
-      - name: Smoke-test the wheel in a fresh venv
+      # pyz 必须能直接跑：bootstrap 解压 -> dlopen 包内 libclang -> 解析真实 TU -> 写报告。
+      - name: Smoke-test the pyz with a real analysis
         shell: bash
+        env:
+          SHIV_ROOT: ${{ runner.temp }}/shiv
         run: |
           set -euo pipefail
-          pixi run python -m venv .wheel-smoke
-          if [ -x .wheel-smoke/bin/python ]; then
-            PY=.wheel-smoke/bin/python
+          if [ "${RUNNER_OS}" = "Windows" ]; then
+            PY=python
           else
-            PY=.wheel-smoke/Scripts/python.exe
+            PY=python3
           fi
-          "$PY" -m pip install --quiet --disable-pip-version-check dist/*.whl
-          "$PY" -m cpp_arch_check.cli --version
+          "$PY" --version
+          pyz="$(ls dist/*.pyz | head -1)"
+          "$PY" "$pyz" --version
+          (cd examples/smoke && "$PY" gen_compile_db.py)
+          (cd examples/smoke && "$PY" "$GITHUB_WORKSPACE/$pyz" --config cpp-arch-check.toml)
+          "$PY" -c "import json; r = json.load(open('examples/smoke/build/report.json')); assert r['status'] == 'passed', r['status']; assert all(v['complete'] for v in r['checks'].values()); print('smoke:', r['status'])"
 
       - uses: actions/upload-artifact@v7
         with:
-          name: wheel-${{ matrix.platform }}
-          path: dist/*.whl
+          name: pyz-${{ matrix.platform }}
+          path: dist/*.pyz
           if-no-files-found: error
           retention-days: 7
 
   publish:
-    name: publish wheels into main
+    name: publish pyz into main
     needs: build
     runs-on: ubuntu-latest
     steps:
       # 关键：检出 main 分支，而不是触发本次运行的 tools 分支。
-      # main 上没有 pyproject.toml / pixi.toml，所以下面的同步逻辑只依赖 wheel 文件名。
+      # main 上没有 pyproject.toml / pixi.toml，所以下面的同步逻辑只依赖 pyz 文件名。
       - uses: actions/checkout@v7
         with:
           ref: ${{ env.SKILL_BRANCH }}
 
       - uses: actions/download-artifact@v8
         with:
-          path: wheels
+          path: pyz
           merge-multiple: true
 
-      - name: Sync wheels into the skill on main
+      - name: Sync pyz into the skill on main
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p "$SKILL_SCRIPTS"
           # 期望集合 = 本次三平台产物的文件名。版本升级时旧包靠它清掉。
-          : > /tmp/expected-wheels
-          for wheel in wheels/*.whl; do
-            [ -e "$wheel" ] || continue
-            basename "$wheel" >> /tmp/expected-wheels
+          : > /tmp/expected-pyz
+          for item in pyz/*.pyz; do
+            [ -e "$item" ] || continue
+            basename "$item" >> /tmp/expected-pyz
           done
-          test -s /tmp/expected-wheels
+          test -s /tmp/expected-pyz
 
-          # 1) 剪掉不在期望集合里的旧 wheel（含旧版本、被移除的平台）。
+          # 1) 剪掉不在期望集合里的旧 pyz（含旧版本、被移除的平台）。
           while IFS= read -r old; do
             name=$(basename "$old")
-            if ! grep -Fxq "$name" /tmp/expected-wheels; then
+            if ! grep -Fxq "$name" /tmp/expected-pyz; then
               echo "prune $name"
               rm -f "$old"
             fi
-          done < <(find "$SKILL_SCRIPTS" -maxdepth 1 -name 'cpp_arch_check-*.whl')
+          done < <(find "$SKILL_SCRIPTS" -maxdepth 1 -name 'cpp-arch-check-*.pyz')
 
           # 2) 逐文件比对，同内容不产生 60MB 级别的重复提交。
-          for wheel in wheels/*.whl; do
-            target="$SKILL_SCRIPTS/$(basename "$wheel")"
-            if [ -f "$target" ] && cmp -s "$wheel" "$target"; then
+          for item in pyz/*.pyz; do
+            target="$SKILL_SCRIPTS/$(basename "$item")"
+            if [ -f "$target" ] && cmp -s "$item" "$target"; then
               continue
             fi
-            echo "copy $(basename "$wheel")"
-            cp "$wheel" "$target"
+            echo "copy $(basename "$item")"
+            cp "$item" "$target"
           done
           ls -lh "$SKILL_SCRIPTS"
           # 供 commit message 使用
-          sed -n 's/^cpp_arch_check-\([0-9][0-9.]*\)-.*/\1/p' /tmp/expected-wheels \
-            | head -1 | sed 's/^/WHEEL_VERSION=/' >> "$GITHUB_ENV"
+          sed -n 's/^cpp-arch-check-\([0-9][0-9.]*\)-.*/\1/p' /tmp/expected-pyz \
+            | head -1 | sed 's/^/PYZ_VERSION=/' >> "$GITHUB_ENV"
 
       - name: Commit and push to main
         shell: bash
@@ -138,11 +146,11 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # -A 才能把「剪掉的旧 wheel」也暂存进去。
+          # -A 才能把「剪掉的旧 pyz」也暂存进去。
           git add -A "$SKILL_SCRIPTS"
           if git diff --cached --quiet; then
-            echo "wheels unchanged; nothing to commit"
+            echo "pyz unchanged; nothing to commit"
             exit 0
           fi
-          git commit -m "chore(skill): refresh cpp-arch-check ${WHEEL_VERSION:-wheels} [skip ci]"
+          git commit -m "chore(skill): refresh cpp-arch-check ${PYZ_VERSION:-pyz} [skip ci]"
           git push origin "HEAD:refs/heads/$SKILL_BRANCH"

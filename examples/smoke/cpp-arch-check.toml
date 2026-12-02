@@ -1,0 +1,20 @@
+version = 1
+compile_commands = "build/compile_commands.json"
+output = "build/report.json"
+exclude_dirs = []
+
+[packages.smoke]
+
+[components.hello]
+package = "smoke"
+headers = ["include/smoke/hello.hpp"]
+sources = ["src/hello.cpp"]
+
+[checks.own_header_first]
+enabled = true
+
+[checks.include_guards]
+enabled = true
+
+[checks.header_isolation]
+enabled = true
