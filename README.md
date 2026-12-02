@@ -22,7 +22,11 @@ python3.15 -m venv .venv
 .venv/bin/cpp-arch-check --config /path/to/cpp-arch-check.toml
 ```
 
-`pixi.toml` 声明支持 `linux-64`、`osx-64`、`osx-arm64` 和 `win-64`，但 CI 只跑测试、不再构建或发布 wheel：`dist/` 下的 wheel 由本地 `pixi run wheel` 生成，并随 skill（`scripts/`）一起分发。wheel 只在构建它的平台/架构上可用；`pixi run wheel` 已自动调用对应平台的 `auditwheel`、`delocate-wheel` 或 `delvewheel` 修复 native 依赖。开发环境仍可用 `LIBCLANG_FILE` 或 `CLANG_RESOURCE_DIR` 覆盖内置路径。设置 `CPP_ARCH_CHECK_PURE=1` 可以跳过 native 打包，生成纯 Python 开发 wheel，但它不具备自包含能力。
+`pixi.toml` 声明支持 `linux-64`、`osx-64`、`osx-arm64` 和 `win-64`。
+
+仓库按分支分工：**`cpp-architecture-tools` 只有本工具的源码**，`main` 只有 skill 文件与编译好的 wheel。`.github/workflows/cpp-architecture-wheels.yml` 只存在于 `cpp-architecture-tools`：**每次向该分支推送**都会在 linux-64、osx-arm64、win-64 三个平台各跑一次 `pixi run wheel` + 干净 venv 冒烟测试，随后 `publish` job **检出 `main`**，把三个 wheel 提交到 `main:skills/cpp-architecture/scripts/`。回写提交只碰 `skills/**`、带 `[skip ci]`，且 workflow 不在 `main`、push 分支过滤只匹配 tools，因此不会自激触发；若 `main` 有分支保护，需要给 `GITHUB_TOKEN` 放行。
+
+本地调试可在本分支执行 `pixi run wheel`，再手动把 `dist/*.whl` 拷到 `main` 分支的 `skills/cpp-architecture/scripts/`。wheel 只在构建它的平台/架构上可用；`pixi run wheel` 已自动调用对应平台的 `auditwheel`、`delocate-wheel` 或 `delvewheel` 修复 native 依赖。skill 侧的 `scripts/install.py` 会按平台挑选 wheel 并装进 `scripts/.venv`（wheel 的 ABI 标签是 cp315，需 3.15 解释器）。开发环境仍可用 `LIBCLANG_FILE` 或 `CLANG_RESOURCE_DIR` 覆盖内置路径。设置 `CPP_ARCH_CHECK_PURE=1` 可以跳过 native 打包，生成纯 Python 开发 wheel，但它不具备自包含能力。
 
 待检查项目仍需提供自己的编译数据库、系统或标准库头文件，以及用到的第三方和生成头文件。
 
