@@ -103,7 +103,10 @@ def main(argv: list[str] | None = None) -> int:
         )
     )
     parser.add_argument(
-        "--version", action="version", version=f"%(prog)s {version('cpp-arch-check')}"
+        "--version",
+        action="version",
+        # The PyPI distribution name; it differs from the import package name.
+        version=f"%(prog)s {version('45degree-cpp-architecture-checker')}",
     )
     parser.add_argument(
         "--config", required=True, type=Path, help="path to the TOML configuration"

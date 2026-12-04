@@ -4,28 +4,43 @@
 
 ## 安装与运行
 
-推荐用 Pixi 运行。当前锁文件使用 Python 3.15 和 Clang 23.1.6，并提供匹配的 `python-clang`、`libclang` 和 Clang 内建头文件。
+### 从 PyPI 安装
+
+```sh
+pip install 45degree-cpp-architecture-checker
+cpp-arch-check --config /path/to/cpp-arch-check.toml
+```
+
+发行名是 `45degree-cpp-architecture-checker`，导入名是 `cpp_arch_check`，命令是 `cpp-arch-check`。Linux、macOS arm64 和 Windows x86_64 三个平台各有一个 wheel，内嵌 libclang 与 Clang 内建头，目标机器不需要另装 LLVM。wheel 的标签是 `py3-none-<平台>`，libclang 通过 ctypes 加载，与 CPython 的版本和 ABI 无关，Python 3.13 到 3.15 都能安装。机器上没有合适的解释器时可以交给 uv：
+
+```sh
+uvx --from 45degree-cpp-architecture-checker cpp-arch-check --config /path/to/cpp-arch-check.toml
+```
+
+### 从源码运行
+
+推荐用 Pixi。当前锁文件使用 Python 3.15 和 Clang 23.1.6，并提供匹配的 `python-clang`、`libclang` 和 Clang 内建头文件。
 
 ```sh
 pixi run cpp-arch-check --config /path/to/cpp-arch-check.toml
 ```
 
-### 平台 pyz
+### 平台 wheel 与发布
 
-`pixi run pyz` 产出单文件自包含 zipapp：setuptools 先打平台 wheel（仅作中间产物），平台修复工具把 `libclang` 及其动态依赖捆绑进包，再用 shiv 压成 `dist/cpp-arch-check-<版本>-<平台>.pyz`。pyz 内嵌 libclang 与 Clang 内建头，目标机器不需要另装 LLVM，**本机任意 Python 3 都能直接运行**：
-
-```sh
-pixi run pyz
-python3 dist/cpp-arch-check-0.3.1-macosx_11_0_arm64.pyz --config /path/to/cpp-arch-check.toml
-```
-
-首次运行会把包解压到 `~/.cache/shiv`（可用 `SHIV_ROOT` 指定其他位置）；Windows 的 shebang 无效，用 `python <pyz>` 调用。
+`pixi run wheel` 产出 `dist/45degree_cpp_architecture_checker-<版本>-py3-none-<平台>.whl`。setuptools 先打出含 libclang 的平台 wheel，delocate 或 auditwheel 再把 `libclang` 的动态依赖捆绑进包。Windows 上没有扩展模块可供 delvewheel 跟踪，DLL 依赖在构建时由 `build_support.py` 复制到 `libclang.dll` 旁边。构建时还会把 `licenses/` 里的第三方许可文本复制进 `cpp_arch_check/native/licenses/`，每个文本的来源见其中的 `SOURCES.md`。
 
 `pixi.toml` 声明支持 `linux-64`、`osx-64`、`osx-arm64` 和 `win-64`。
 
-仓库按分支分工：**`cpp-architecture-tools` 只有本工具的源码**，`main` 只有 skill 文件与编译好的 pyz。`.github/workflows/cpp-architecture-wheels.yml` 只存在于 `cpp-architecture-tools`：**每次向该分支推送**都会在 linux-64、osx-arm64、win-64 三个平台各跑一次 `pixi run pyz` + 真实分析冒烟测试，随后 `publish` job **检出 `main`**，把三个 pyz 提交到 `main:skills/cpp-architecture/scripts/`。回写提交只碰 `skills/**`、带 `[skip ci]`，且 workflow 不在 `main`、push 分支过滤只匹配 tools，因此不会自激触发；若 `main` 有分支保护，需要给 `GITHUB_TOKEN` 放行。
+仓库按分支分工：`cpp-architecture-tools` 是本工具的源码，`main` 是 skill 文件。`.github/workflows/cpp-architecture-wheels.yml` 只存在于 tools 分支。向该分支推送时，三个平台各构建一个 wheel，分别装进 Python 3.13、3.14 和 3.15 的干净 venv，跑单元测试和 `examples/smoke` 的真实分析。推送 `v<版本>` tag 时走同一条流水线，tag 必须与 `pyproject.toml` 的 `version` 一致，通过后用仓库 secret `PYPI_API_TOKEN` 发布到 PyPI：
 
-本地调试可在本分支执行 `pixi run pyz`，再手动把 `dist/*.pyz` 拷到 `main` 分支的 `skills/cpp-architecture/scripts/`。pyz 同样只在构建它的平台/架构上可用（libclang 是平台二进制）；native 依赖的捆绑仍由 `auditwheel`、`delocate-wheel` 或 `delvewheel` 完成。开发环境仍可用 `LIBCLANG_FILE` 或 `CLANG_RESOURCE_DIR` 覆盖内置路径。设置 `CPP_ARCH_CHECK_PURE=1` 可以跳过 native 打包，生成纯 Python 开发 wheel（仅作 shiv 打包的输入），但它不具备自包含能力。
+```sh
+git tag v0.3.1
+git push origin v0.3.1
+```
+
+PyPI 不允许复用文件名，删除项目或版本之后也一样，所以内容有改动就要升版本号。
+
+wheel 只在构建它的平台和架构上可用。开发环境可用 `LIBCLANG_FILE` 或 `CLANG_RESOURCE_DIR` 覆盖内置路径。设置 `CPP_ARCH_CHECK_PURE=1` 可以跳过 native 打包，生成不含 libclang 的纯 Python wheel。
 
 待检查项目仍需提供自己的编译数据库、系统或标准库头文件，以及用到的第三方和生成头文件。
 
@@ -125,7 +140,7 @@ python3 dist/cpp-arch-check-0.3.1-macosx_11_0_arm64.pyz --config /path/to/cpp-ar
 pixi install
 pixi run cpp-arch-check --config /path/to/cpp-arch-check.toml
 pixi run test
-pixi run pyz
+pixi run wheel
 ```
 
-`pixi run cpp-arch-check` 使用开发环境中的可编辑安装。`pixi run pyz` 用 setuptools 构建平台 wheel 并捆绑 `libclang`，再用 shiv 打成 `dist/` 下的单文件 pyz。
+`pixi run cpp-arch-check` 使用开发环境中的可编辑安装。`pixi run wheel` 构建 `dist/` 下的平台 wheel，见上面的「平台 wheel 与发布」。

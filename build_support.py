@@ -5,6 +5,10 @@ the Python clang bindings, libclang and the Clang resource headers into the
 build tree so that the resulting wheel does not need a system LLVM
 installation at run time.
 
+On Windows the DLLs that libclang imports and Windows does not provide are
+copied next to it, and the third-party license texts kept in licenses/ are
+copied into the package.
+
 Set CPP_ARCH_CHECK_PURE=1 to skip the native payload (useful for editable
 installs and for generating a pure-Python development wheel).
 """
@@ -16,6 +20,7 @@ import importlib.util
 import os
 import re
 import shutil
+import struct
 import sys
 from pathlib import Path
 
@@ -139,27 +144,120 @@ def _copy_bindings(source: Path, package: Path) -> None:
             version = "unknown"
     (target / "VENDORED.txt").write_text(
         f"Vendored from the Python clang bindings, version {version}.\n"
-        "See LLVM-LICENSE.TXT in cpp_arch_check/native.\n",
+        "Part of the LLVM Project, under the Apache License 2.0 with LLVM "
+        "Exceptions; the license text ships in cpp_arch_check/native/licenses/.\n",
         encoding="utf-8",
     )
 
 
-def _copy_license(package: Path, source: Path | None) -> None:
-    candidates = []
-    if source is not None:
-        candidates.append(source / "LICENSE.TXT")
-        candidates.extend(source.parent.glob("clang-*.dist-info/licenses/LICENSE.TXT"))
-        candidates.extend(source.parent.glob("libclang-*.dist-info/LICENSE.TXT"))
-    candidates.extend(
-        (
-            Path(sys.prefix) / "share" / "licenses" / "libclang" / "LICENSE.TXT",
-            Path(sys.prefix) / "share" / "licenses" / "clang" / "LICENSE.TXT",
+_VC_RUNTIME_PREFIXES = ("msvcp", "vcruntime", "concrt", "vcomp", "vcamp", "vccorlib")
+
+
+def _pe_imports(data: bytes) -> list[str]:
+    """Return the DLL names a PE image imports, including delay-loaded ones."""
+
+    def u32(position: int) -> int:
+        return struct.unpack_from("<I", data, position)[0]
+
+    def u16(position: int) -> int:
+        return struct.unpack_from("<H", data, position)[0]
+
+    pe = u32(0x3C)
+    if data[pe : pe + 4] != b"PE\0\0":
+        raise RuntimeError("not a PE image")
+    section_count = u16(pe + 6)
+    optional = pe + 24
+    optional_size = u16(pe + 20)
+    plus = u16(optional) == 0x20B
+    directory_count = u32(optional + (108 if plus else 92))
+    directories = optional + (112 if plus else 96)
+    sections = []
+    for index in range(section_count):
+        _name, virtual_size, address, raw_size, raw_pointer = struct.unpack_from(
+            "<8sIIII", data, optional + optional_size + 40 * index
         )
-    )
-    for candidate in candidates:
-        if candidate.is_file():
-            shutil.copy2(candidate, package / "native" / "LLVM-LICENSE.TXT")
-            return
+        sections.append((address, max(virtual_size, raw_size), raw_pointer))
+
+    def offset(rva: int) -> int:
+        for address, size, raw_pointer in sections:
+            if address <= rva < address + size:
+                return rva - address + raw_pointer
+        raise RuntimeError(f"RVA {rva:#x} is outside every section")
+
+    def cstring(rva: int) -> str:
+        start = offset(rva)
+        return data[start : data.index(b"\0", start)].decode("ascii")
+
+    names = []
+    # (data directory index, descriptor size, field holding the DLL name)
+    for index, size, name_field in ((1, 20, 3), (13, 32, 1)):
+        rva = u32(directories + 8 * index) if index < directory_count else 0
+        if not rva:
+            continue
+        position = offset(rva)
+        while True:
+            entry = struct.unpack_from("<" + "I" * (size // 4), data, position)
+            if not any(entry):
+                break
+            names.append(cstring(entry[name_field]))
+            position += size
+    return names
+
+
+def _copy_dll_dependencies(
+    native: Path, search: list[Path], system: list[Path]
+) -> None:
+    """Copy next to libclang.dll every DLL it needs that Windows does not provide.
+
+    ctypes loads libclang.dll with LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, so a
+    dependency in the same directory is found without changing the PATH.
+    The Visual C++ runtime counts as "not provided" because a plain Python
+    installation ships only part of it.  Anything that is neither a Windows
+    component nor available in ``search`` fails the build.
+    """
+    bundled = {item.name.lower(): item for item in native.glob("*.dll")}
+    pending = [bundled["libclang.dll"]]
+    while pending:
+        for name in _pe_imports(pending.pop().read_bytes()):
+            key = name.lower()
+            if (
+                key in bundled
+                or key == "ucrtbase.dll"
+                or key.startswith(("api-ms-win-", "ext-ms-"))
+            ):
+                continue
+            if not key.startswith(_VC_RUNTIME_PREFIXES) and any(
+                (directory / name).is_file() for directory in system
+            ):
+                continue
+            source = next(
+                (
+                    directory / name
+                    for directory in search
+                    if (directory / name).is_file()
+                ),
+                None,
+            )
+            if source is None:
+                raise RuntimeError(
+                    f"libclang imports {name}, which is neither a Windows "
+                    "component nor present in " + ", ".join(map(str, search))
+                )
+            # Keep the file name spelling of the environment, not of the
+            # import table, which may differ in case.
+            target = native / source.name
+            shutil.copy2(source, target)
+            print(f"bundled {name} (imported by the native Clang runtime)")
+            bundled[key] = target
+            pending.append(target)
+
+
+def _copy_licenses(package: Path) -> None:
+    """Ship every third-party license text; each wheel carries the whole set."""
+    source = Path(__file__).resolve().parent / "licenses"
+    if not source.is_dir():
+        raise RuntimeError(f"missing {source}, which holds the license texts")
+    shutil.copytree(source, package / "native" / "licenses")
 
 
 def bundle(build_lib: Path) -> None:
@@ -195,6 +293,13 @@ def bundle(build_lib: Path) -> None:
 
     assert libclang is not None and resource is not None and bindings is not None
     _copy_libclang(libclang, native)
+    if libclang.suffix.lower() == ".dll":
+        _copy_dll_dependencies(
+            native,
+            [prefix / "Library" / "bin"],
+            [Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"],
+        )
     _copy_resource_dir(resource, native)
     _copy_bindings(bindings, package)
-    _copy_license(package, bindings)
+    _copy_licenses(package)
+

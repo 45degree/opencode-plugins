@@ -1,4 +1,18 @@
-"""Build a platform wheel and repair its native dependencies."""
+"""Build a platform wheel and repair its native dependencies.
+
+setuptools builds the wheel in ``dist-raw`` with libclang, the Clang resource
+headers and the Python clang bindings already inside the package.  What
+happens next depends on the platform:
+
+* macOS: delocate copies the dylibs libclang links against into the wheel.
+* Linux: auditwheel does the same for shared objects and sets the manylinux
+  tag.
+* Windows: nothing is left to repair.  build_support has copied every DLL
+  dependency next to libclang, because the wheel has no extension module for
+  delvewheel to start from.
+
+``dist`` only ever contains the final wheels.
+"""
 
 from __future__ import annotations
 
@@ -12,7 +26,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 RAW = ROOT / "dist-raw"
 DIST = ROOT / "dist"
-
 
 def _run(command, env=None):
     print("+", " ".join(str(item) for item in command), flush=True)
@@ -38,6 +51,27 @@ def _with_path(variable: str, directory: Path) -> dict:
     return env
 
 
+def _repair(wheel: Path) -> None:
+    if sys.platform == "darwin":
+        # delocate-wheel is normally a /bin/sh wrapper; macOS strips
+        # DYLD_LIBRARY_PATH when launching it.  Set the variable inside Python.
+        library = str(Path(sys.prefix) / "lib")
+        delocate = (
+            "import os\n"
+            f"os.environ['DYLD_LIBRARY_PATH'] = {library!r}\n"
+            "from delocate.cmd.delocate_wheel import main\n"
+            "raise SystemExit(main())\n"
+        )
+        _run([sys.executable, "-c", delocate, "-w", str(DIST), str(wheel)])
+    elif sys.platform.startswith("linux"):
+        env = _with_path("LD_LIBRARY_PATH", Path(sys.prefix) / "lib")
+        _run([_tool("auditwheel"), "repair", "-w", str(DIST), str(wheel)], env=env)
+    elif sys.platform == "win32":
+        shutil.copy2(wheel, DIST / wheel.name)
+    else:
+        raise SystemExit(f"unsupported platform: {sys.platform}")
+
+
 def main() -> int:
     for directory in (RAW, DIST):
         shutil.rmtree(directory, ignore_errors=True)
@@ -56,41 +90,14 @@ def main() -> int:
         ]
     )
     wheels = sorted(RAW.glob("*.whl"))
-    if not wheels:
-        raise SystemExit("the build produced no wheel")
+    if len(wheels) != 1:
+        raise SystemExit(f"expected one wheel from the build, found {len(wheels)}")
 
-    if sys.platform == "darwin":
-        # delocate-wheel is normally a /bin/sh wrapper; macOS strips
-        # DYLD_LIBRARY_PATH when launching it.  Set the variable inside Python.
-        library = str(Path(sys.prefix) / "lib")
-        delocate = (
-            "import os\n"
-            f"os.environ['DYLD_LIBRARY_PATH'] = {library!r}\n"
-            "from delocate.cmd.delocate_wheel import main\n"
-            "raise SystemExit(main())\n"
-        )
-        _run([sys.executable, "-c", delocate, "-w", str(DIST), *wheels])
-    elif sys.platform.startswith("linux"):
-        env = _with_path("LD_LIBRARY_PATH", Path(sys.prefix) / "lib")
-        _run([_tool("auditwheel"), "repair", "-w", str(DIST), *wheels], env=env)
-    elif sys.platform == "win32":
-        _run(
-            [
-                _tool("delvewheel"),
-                "repair",
-                "--add-path",
-                str(Path(sys.prefix) / "Library" / "bin"),
-                "-w",
-                str(DIST),
-                *wheels,
-            ]
-        )
-    else:
-        raise SystemExit(f"unsupported platform: {sys.platform}")
+    _repair(wheels[0])
 
     repaired = sorted(DIST.glob("*.whl"))
-    if not repaired:
-        raise SystemExit("the repair tool produced no wheel")
+    if len(repaired) != 1:
+        raise SystemExit(f"expected one repaired wheel, found {len(repaired)}")
     shutil.rmtree(RAW, ignore_errors=True)
     for wheel in repaired:
         print(wheel)

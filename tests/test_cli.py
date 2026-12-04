@@ -10,7 +10,8 @@ class CLITest(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix="cpp architecture ")
         self.addCleanup(self.temporary.cleanup)
-        self.root = Path(self.temporary.name)
+        # Clang reports real paths; drop any symlinked spelling of the root.
+        self.root = Path(self.temporary.name).resolve()
 
     def write(self, name, contents):
         path = self.root / name

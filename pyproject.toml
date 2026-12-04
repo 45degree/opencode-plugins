@@ -3,13 +3,30 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "cpp-arch-check"
+name = "45degree-cpp-architecture-checker"
 version = "0.3.1"
 description = "Check physical C++ architecture using a Clang compilation database"
 readme = "README.md"
 requires-python = ">=3.13,<3.16"
-# The platform wheel bundles the Python clang bindings, libclang and the
-# Clang resource headers.  Source builds need a matching Pixi/conda LLVM or
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "45degree", email = "1098902652@qq.com" }]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "Programming Language :: C++",
+    "Operating System :: MacOS :: MacOS X",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: Microsoft :: Windows",
+    "Topic :: Software Development :: Quality Assurance",
+]
+# The distribution name differs from the import package (cpp_arch_check) and
+# the command (cpp-arch-check); a Python identifier cannot start with a digit.
+# The platform wheel bundles the Python clang bindings, libclang and the Clang
+# resource headers.  Source builds need a matching Pixi/conda LLVM or
 # CPP_ARCH_CHECK_PURE=1.
 
 [project.scripts]

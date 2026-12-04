@@ -6,6 +6,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from setuptools import setup
+from setuptools.command.bdist_wheel import bdist_wheel as _bdist_wheel
 from setuptools.command.build_py import build_py as _build_py
 from setuptools.dist import Distribution
 
@@ -25,4 +26,20 @@ class _BuildPy(_build_py):
         bundle(Path(self.build_lib))
 
 
-setup(distclass=_Distribution, cmdclass={"build_py": _BuildPy})
+class _BdistWheel(_bdist_wheel):
+    """Tag the wheel py3-none-<platform>.
+
+    The native Clang runtime is loaded through ctypes, so the wheel does not
+    depend on the CPython version or ABI; only the platform matters.  Without
+    this override a wheel that reports extension modules is tagged cp315.
+    """
+
+    def get_tag(self):
+        _implementation, _abi, platform = super().get_tag()
+        return "py3", "none", platform
+
+
+setup(
+    distclass=_Distribution,
+    cmdclass={"build_py": _BuildPy, "bdist_wheel": _BdistWheel},
+)

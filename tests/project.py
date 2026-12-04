@@ -13,7 +13,9 @@ class Project:
         self.case = case
         temporary = tempfile.TemporaryDirectory(prefix="cpp architecture ")
         case.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
+        # Clang reports real paths, so the expected paths must not keep a
+        # symlinked spelling such as /var on macOS.
+        self.root = Path(temporary.name).resolve()
 
     def write(self, name, contents):
         path = self.root / name
