@@ -1,12 +1,13 @@
-name: cpp-architecture wheels
+name: cpp-architecture pyz
 
 # 仓库分两个分支：
 #   cpp-architecture-tools : cpp-arch-check 的源码（本 workflow 只在这里）
 #   main                   : skill 文件
 #
 # 每次 push 到 tools 分支，或手动触发：linux-64、osx-arm64、win-64 各构建一个平台
-# wheel，在干净的 venv 里安装，跑单元测试和真实分析冒烟测试。三个平台全部通过后，
-# release job 把 wheel 挂到仓库固定的 Preview release（tag: preview）上。不打版本 tag。
+# pyz，分别用 Python 3.13、3.14、3.15 运行它，跑单元测试和真实分析冒烟测试。三个
+# 平台全部通过后，release job 把 pyz 挂到仓库固定的 Preview release（tag: preview）上。
+# 不打版本 tag。
 
 on:
   push:
@@ -14,7 +15,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: cpp-architecture-wheels-${{ github.ref }}
+  group: cpp-architecture-pyz-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -45,57 +46,50 @@ jobs:
           # pixi.lock 里钉死了各平台的具体版本；用 --locked 保证三平台装到同一份解析结果。
           locked: true
 
-      # build_wheel.py：setuptools 打平台 wheel；delocate / auditwheel 把 libclang
-      # 的动态依赖捆绑进包（Windows 的依赖在构建时已由 build_support.py 复制）。
-      # 构建时 build_support.py 同时把 licenses/ 里的第三方许可文本复制进包。
-      - name: Build the wheel
-        run: pixi run wheel
+      # build_pyz.py：先用 build_wheel.py 打出并修好平台 wheel。delocate / auditwheel
+      # 把 libclang 的动态依赖捆绑进包；Windows 的依赖和 licenses/ 里的许可文本在构建
+      # 时已由 build_support.py 复制进包。随后 shiv 把 wheel 压成单文件 pyz，wheel 删除。
+      - name: Build the pyz
+        run: pixi run pyz
 
       # runner 镜像里没有 uv，测试步骤用它准备 3.13、3.14、3.15 三个解释器。
       # setup-uv 不维护大版本号标签，所以钉死到具体版本。
       - uses: astral-sh/setup-uv@v10.4.2
 
-      # wheel 的标签是 py3-none-<平台>。用 uv 准备 3.13、3.14、3.15 三个解释器，各建一个
-      # 只装了 wheel 的干净 venv：引导脚本、libclang 及其依赖都必须来自 wheel。
-      # 不跑 `pixi run test`：那个任务依赖 editable install，这里要测的是最终产物。
-      - name: Test the wheel on every supported Python
+      # pyz 自带包和 libclang，但不带解释器。首次运行时 shiv 把它解包到 SHIV_ROOT；
+      # 单元测试把解包出的 site-packages 放进 PYTHONPATH，测的仍是 pyz 里的代码和
+      # 它捆绑的 libclang，而不是源码树。
+      - name: Test the pyz on every supported Python
         shell: bash
         run: |
           set -euo pipefail
-          wheels=(dist/*.whl)
-          test "${#wheels[@]}" -eq 1
-          wheel="${GITHUB_WORKSPACE//\\//}/${wheels[0]}"
-          root="${RUNNER_TEMP//\\//}/venvs"
+          uv python install --quiet 3.13 3.14 3.15
+          pyz="${GITHUB_WORKSPACE//\\//}/$(ls dist/*.pyz)"
+          export SHIV_ROOT="${RUNNER_TEMP//\\//}/shiv"
           for version in 3.13 3.14 3.15; do
-            venv="$root/$version"
-            uv venv --quiet --python "$version" "$venv"
-            if [ "$RUNNER_OS" = "Windows" ]; then
-              bin="$venv/Scripts"
-              python="$bin/python.exe"
-              tool="$bin/cpp-arch-check.exe"
-            else
-              bin="$venv/bin"
-              python="$bin/python"
-              tool="$bin/cpp-arch-check"
-            fi
-            uv pip install --quiet --python "$python" --no-index --no-deps "$wheel"
-            "$tool" --version
-            "$python" -m unittest discover -s tests
-            # 真实分析冒烟：加载包内 libclang -> 解析真实 TU -> 写报告。
+            # No --quiet here: it silences the path that this command prints.
+            python="$(uv python find "$version")"
+            python="${python//\\//}"
+            "$python" "$pyz" --version
+            # The first of these runs unpacks the pyz under SHIV_ROOT.
+            site="$(find "$SHIV_ROOT" -type d -name site-packages -print -quit)"
+            test -n "$site"
+            PYTHONPATH="$site" "$python" -m unittest discover -s tests
+            # 真实分析冒烟：pyz 加载捆绑的 libclang -> 解析真实 TU -> 写报告。
             (cd examples/smoke && "$python" gen_compile_db.py)
-            (cd examples/smoke && "$tool" --config cpp-arch-check.toml)
+            (cd examples/smoke && "$python" "$pyz" --config cpp-arch-check.toml)
             "$python" -c "import json; r = json.load(open('examples/smoke/build/report.json')); assert r['status'] == 'passed', r['status']; assert all(v['complete'] for v in r['checks'].values()); print('smoke on', '$version', r['status'])"
           done
 
       - uses: actions/upload-artifact@v7
         with:
-          name: wheel-${{ matrix.platform }}
-          path: dist/*.whl
+          name: pyz-${{ matrix.platform }}
+          path: dist/*.pyz
           if-no-files-found: error
           retention-days: 14
 
   release:
-    name: attach the wheels to the preview release
+    name: attach the pyz files to the preview release
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -106,22 +100,22 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Check that every platform built a wheel
+      - name: Check that every platform built a pyz
         shell: bash
         run: |
           set -euo pipefail
           ls -l dist
-          test "$(find dist -name '*.whl' | wc -l)" -eq 3
+          test "$(find dist -name '*.pyz' | wc -l)" -eq 3
           for platform in manylinux macosx win_amd64; do
-            ls dist/*-"$platform"*.whl > /dev/null || {
-              echo "::error::no wheel for $platform"
+            ls dist/*-"$platform"*.pyz > /dev/null || {
+              echo "::error::no pyz for $platform"
               exit 1
             }
           done
 
       # 固定一个 Preview release，tag 始终是 preview。同名资产先删再传，所以每次推送
       # 都整体替换上一版；tag 最后才移到本次提交，上传中断时 release 说明仍指向旧版。
-      - name: Upload the wheels to the preview release
+      - name: Upload the pyz files to the preview release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -133,19 +127,22 @@ jobs:
           {
             echo "# Preview"
             echo
-            echo "构建自 \`$repo\` 的提交 \`${sha::7}\`（[运行记录](https://github.com/$repo/actions/runs/$GITHUB_RUN_ID)）。每次向 \`cpp-architecture-tools\` 推送都会整体替换这里的 wheel。"
+            echo "构建自 \`$repo\` 的提交 \`${sha::7}\`（[运行记录](https://github.com/$repo/actions/runs/$GITHUB_RUN_ID)）。每次向 \`cpp-architecture-tools\` 推送都会整体替换这里的 pyz。"
             echo
             echo "## 安装"
             echo
             echo "仓库是私有的，下载前先 \`gh auth login\`。\`--pattern\` 换成 \`*manylinux*x86_64*\` 或 \`*win_amd64*\` 就是另外两个平台。"
             echo
             echo '```sh'
-            echo "gh release download preview --repo $repo --pattern '*macosx*.whl'"
-            echo "pip install ./45degree_cpp_architecture_checker-*.whl"
-            echo "cpp-arch-check --config /path/to/cpp-arch-check.toml"
+            echo "gh release download preview --repo $repo --pattern '*macosx*.pyz'"
+            echo "python3.15 ./cpp-arch-check-*.pyz --config /path/to/cpp-arch-check.toml"
             echo '```'
             echo
-            echo "wheel 的标签是 \`py3-none-<平台>\`，libclang 通过 ctypes 加载，Python 3.13 到 3.15 通用。"
+            echo "pyz 自带包和 libclang，需要 Python 3.13 到 3.15。机器上没有时交给 uv："
+            echo
+            echo '```sh'
+            echo "uv run --no-project --python 3.15 ./cpp-arch-check-*.pyz --config /path/to/cpp-arch-check.toml"
+            echo '```'
           } > notes.md
           if ! gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
             if gh api "repos/$repo/git/refs/tags/$tag" >/dev/null 2>&1; then
@@ -154,8 +151,8 @@ jobs:
               gh release create "$tag" --repo "$repo" --target "$sha" --prerelease --notes-file notes.md
             fi
           fi
-          gh release upload "$tag" dist/*.whl --repo "$repo" --clobber
-          # A wheel that changed its name leaves an old asset behind; drop it.
+          gh release upload "$tag" dist/*.pyz --repo "$repo" --clobber
+          # A file that changed its name leaves an old asset behind; drop it.
           for name in $(gh release view "$tag" --repo "$repo" --json assets --jq '.assets[].name'); do
             if [ ! -f "dist/$name" ]; then
               gh release delete-asset "$tag" "$name" --repo "$repo" --yes

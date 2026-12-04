@@ -24,4 +24,7 @@ delocate = ">=0.13,<0.14"
 dev-install = "python -m pip install --no-deps --no-build-isolation -e ."
 cpp-arch-check = { cmd = "cpp-arch-check", depends-on = ["dev-install"] }
 test = { cmd = "python -m unittest discover -s tests", depends-on = ["dev-install"] }
-wheel = "python tools/build_wheel.py"
+pyz = "python tools/build_pyz.py"
+
+[pypi-dependencies]
+shiv = ">=1.0.8, <2"

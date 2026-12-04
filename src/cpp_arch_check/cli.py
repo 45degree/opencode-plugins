@@ -108,10 +108,12 @@ def _suggest_ownership(options, config_file: Path, config: Config) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
+        # Fixed name: sys.argv[0] is the zipapp path, or "python3 x.pyz".
+        prog="cpp-arch-check",
         description=(
             "Check physical dependencies between C++ components. Without a"
             " command, the configured checks run."
-        )
+        ),
     )
     parser.add_argument(
         "--version",

@@ -257,7 +257,8 @@ def _copy_licenses(package: Path) -> None:
     source = Path(__file__).resolve().parent / "licenses"
     if not source.is_dir():
         raise RuntimeError(f"missing {source}, which holds the license texts")
-    shutil.copytree(source, package / "native" / "licenses")
+    # A stale build tree from an earlier build may still hold the directory.
+    shutil.copytree(source, package / "native" / "licenses", dirs_exist_ok=True)
 
 
 def bundle(build_lib: Path) -> None:
@@ -302,4 +303,3 @@ def bundle(build_lib: Path) -> None:
     _copy_resource_dir(resource, native)
     _copy_bindings(bindings, package)
     _copy_licenses(package)
-
