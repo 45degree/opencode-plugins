@@ -82,7 +82,9 @@ class NamingLayoutApplicationTest(unittest.TestCase):
         )
 
     def calendar_config(
-        self, conventions='[conventions]\nenterprise_namespace = "bde"\n', checks="[checks.naming]\n"
+        self,
+        conventions='[conventions]\nenterprise_namespace = "bde"\n',
+        checks="[checks.naming]\n",
     ):
         self.config(
             f"{conventions}{checks}"
@@ -383,7 +385,7 @@ sources = ["nominal.cpp"]
             [
                 (
                     item["component"],
-                    str(Path(item["location"]["file"]).relative_to(root)),
+                    Path(item["location"]["file"]).relative_to(root).as_posix(),
                     item["message"],
                     item["evidence"][0]["kind"],
                 )
@@ -424,7 +426,7 @@ sources = ["nominal.cpp"]
         )
         prefix = report["findings"][0]["evidence"][0]
         self.assertEqual(
-            [str(Path(name).relative_to(root)) for name in prefix["files"]],
+            [Path(name).relative_to(root).as_posix() for name in prefix["files"]],
             ["include/parser.h", "src/parser.cpp"],
         )
         self.assertEqual(prefix["root"], "parser")
@@ -475,7 +477,7 @@ package = "balpu"
             [
                 (
                     item["component"],
-                    str(Path(item["location"]["file"]).relative_to(root)),
+                    Path(item["location"]["file"]).relative_to(root).as_posix(),
                     item["message"],
                     item["evidence"][0]["kind"],
                 )
@@ -504,7 +506,7 @@ package = "balpu"
         )
         self.assertEqual(
             [
-                str(Path(name).relative_to(root))
+                Path(name).relative_to(root).as_posix()
                 for name in report["findings"][1]["evidence"][0]["headers"]
             ],
             ["include/balpu/balpu_extra.h", "include/balpu/balpu_multi.h"],
@@ -558,11 +560,14 @@ kind = "application"
             [
                 (
                     item["component"],
-                    str(Path(item["location"]["file"]).relative_to(root)),
+                    Path(item["location"]["file"]).relative_to(root).as_posix(),
                     item["message"],
                     item["evidence"][0]["name"],
                     [
-                        (entry["component"], str(Path(entry["file"]).relative_to(root)))
+                        (
+                            entry["component"],
+                            Path(entry["file"]).relative_to(root).as_posix(),
+                        )
                         for entry in item["evidence"][0]["files"]
                     ],
                 )
@@ -597,7 +602,6 @@ kind = "application"
                 ),
             ],
         )
-
 
     def test_entities_nest_in_the_namespaces_and_carry_the_component_prefix(self):
         root = self.root
@@ -655,14 +659,34 @@ package = "bdlt"
             [
                 # Section 2.4.8: macros carry the whole uppercased component name;
                 # include guards follow section 1.5.2 instead.
-                (4, "Macro `MAGIC` must begin with the uppercased component root name `BDLT_PACKEDCALENDAR`.", "macro_prefix"),
+                (
+                    4,
+                    "Macro `MAGIC` must begin with the uppercased component root name `BDLT_PACKEDCALENDAR`.",
+                    "macro_prefix",
+                ),
                 # Section 2.4.8: operators and aspect functions are exempt.
-                (10, "Entity `bde::bdlt::Calendar` must begin with the base name `packedcalendar` of its component file `bdlt_packedcalendar.h`.", "entity_prefix"),
+                (
+                    10,
+                    "Entity `bde::bdlt::Calendar` must begin with the base name `packedcalendar` of its component file `bdlt_packedcalendar.h`.",
+                    "entity_prefix",
+                ),
                 # Sections 2.4.6 and 2.4.7: every entity nests in the package
                 # namespace, which nests in the enterprise namespace.
-                (20, "Entity `bde::Outside` must be nested in the package namespace `bde::bdlt`.", "namespace"),
-                (21, "Entity `bdlt::NoEnterprise` must be nested in the package namespace `bde::bdlt`.", "namespace"),
-                (22, "Entity `Global` must be nested in the package namespace `bde::bdlt`.", "namespace"),
+                (
+                    20,
+                    "Entity `bde::Outside` must be nested in the package namespace `bde::bdlt`.",
+                    "namespace",
+                ),
+                (
+                    21,
+                    "Entity `bdlt::NoEnterprise` must be nested in the package namespace `bde::bdlt`.",
+                    "namespace",
+                ),
+                (
+                    22,
+                    "Entity `Global` must be nested in the package namespace `bde::bdlt`.",
+                    "namespace",
+                ),
             ],
         )
         namespace = report["findings"][2]["evidence"][0]
@@ -707,7 +731,9 @@ package = "utilities"
 [packages.utilities]
 """,
             "util.hpp",
-            files={"include/util.hpp": "#pragma once\n#define ANYTHING 1\nclass Util {};\n"},
+            files={
+                "include/util.hpp": "#pragma once\n#define ANYTHING 1\nclass Util {};\n"
+            },
             status=0,
         )
         self.assertEqual(report["status"], "passed")
@@ -760,7 +786,6 @@ package = "balpu"
             [("naming", "header_not_observed", "balpu_unseen.h")],
         )
 
-
     def compile(self, sections, files, status=1, entries=None):
         """Compile each ``*.cpp`` of ``files`` as its own translation unit."""
         self.config(sections)
@@ -770,9 +795,7 @@ package = "balpu"
         return self.check(
             entries
             if entries is not None
-            else [
-                self.command(source) for source in sorted(sources)
-            ],
+            else [self.command(source) for source in sorted(sources)],
             status,
         )
 
@@ -839,15 +862,45 @@ package = "balpu"
                     item["evidence"][0]["kind"],
                     item["evidence"][0]["symbol"],
                     item["component"],
-                    [(d["component"], Path(d["file"]).name, d["line"]) for d in item["evidence"][0]["definitions"]],
+                    [
+                        (d["component"], Path(d["file"]).name, d["line"])
+                        for d in item["evidence"][0]["definitions"]
+                    ],
                     item["evidence"][0]["compile_entries"],
                 )
                 for item in report["findings"]
             ],
             [
-                ("macro_name", "BALPU_SHARED", "balpu_link", [("balpu_link", "balpu_link.h", 2), ("balpu_path", "balpu_path.h", 2)], [0, 1]),
-                ("symbol_name", "balpu::Link", "balpu_link", [("balpu_link", "balpu_link.h", 4), ("balpu_path", "balpu_path.h", 4)], [0, 1]),
-                ("symbol_name", "balpu::Box", "balpu_link", [("balpu_link", "balpu_link.h", 5), ("balpu_router", "balpu_router.h", 4)], [0, 2]),
+                (
+                    "macro_name",
+                    "BALPU_SHARED",
+                    "balpu_link",
+                    [
+                        ("balpu_link", "balpu_link.h", 2),
+                        ("balpu_path", "balpu_path.h", 2),
+                    ],
+                    [0, 1],
+                ),
+                (
+                    "symbol_name",
+                    "balpu::Link",
+                    "balpu_link",
+                    [
+                        ("balpu_link", "balpu_link.h", 4),
+                        ("balpu_path", "balpu_path.h", 4),
+                    ],
+                    [0, 1],
+                ),
+                (
+                    "symbol_name",
+                    "balpu::Box",
+                    "balpu_link",
+                    [
+                        ("balpu_link", "balpu_link.h", 5),
+                        ("balpu_router", "balpu_router.h", 4),
+                    ],
+                    [0, 2],
+                ),
             ],
         )
         self.assertEqual(
@@ -855,9 +908,10 @@ package = "balpu"
             "Logical entity `balpu::Link` is defined in components `balpu_link` and `balpu_path`.",
         )
         self.assertEqual(report["findings"][1]["location"]["line"], 4)
-        self.assertEqual(report["findings"][1]["sections"], ["2.2.23", "2.4", "2.10", "2.12", "2.15"])
+        self.assertEqual(
+            report["findings"][1]["sections"], ["2.2.23", "2.4", "2.10", "2.12", "2.15"]
+        )
         self.assertEqual(report["checks"]["naming"]["complete"], True)
-
 
     def test_component_files_reside_in_the_package_directory(self):
         root = self.root
@@ -882,17 +936,23 @@ package = "balpu"
         self.assertEqual(report["checks"]["directory_layout"]["sections"], ["2.8"])
         # Directory placement is configuration evidence; nothing is compiled.
         self.assertEqual(
-            (report["checks"]["directory_layout"]["expected_files"], report["checks"]["directory_layout"]["complete"]),
+            (
+                report["checks"]["directory_layout"]["expected_files"],
+                report["checks"]["directory_layout"]["complete"],
+            ),
             (0, True),
         )
         self.assertEqual(
             [
                 (
                     item["component"],
-                    str(Path(item["location"]["file"]).relative_to(root)),
+                    Path(item["location"]["file"]).relative_to(root).as_posix(),
                     item["message"],
                     item["evidence"][0]["expected"],
-                    [str(Path(name).relative_to(root)) for name in item["evidence"][0]["files"]],
+                    [
+                        Path(name).relative_to(root).as_posix()
+                        for name in item["evidence"][0]["files"]
+                    ],
                 )
                 for item in report["findings"]
             ],
@@ -990,7 +1050,6 @@ group = "bdl"
         report = self.check([], 0)
         self.assertEqual(report["findings"], [])
 
-
     def test_application_packages_own_their_entry_files_and_are_not_depended_upon(self):
         root = self.root
         report = self.compile(
@@ -1026,18 +1085,21 @@ kind = "application"
                 # Section 2.13: nothing outside an application package may depend on it.
                 "src/balpu_client.cpp": '#include "m_mailserver/m_mailserver_router.h"\n#include "include/balpu/balpu_client.h"\n',
             },
-            entries=[self.command(name, "-I.") for name in (
-                "m_mailserver/m_mailserver_admin.m.cpp",
-                "m_mailserver/m_mailserver_router.cpp",
-                "m_mailserver/m_mailserver_router.m.cpp",
-                "src/balpu_client.cpp",
-            )],
+            entries=[
+                self.command(name, "-I.")
+                for name in (
+                    "m_mailserver/m_mailserver_admin.m.cpp",
+                    "m_mailserver/m_mailserver_router.cpp",
+                    "m_mailserver/m_mailserver_router.m.cpp",
+                    "src/balpu_client.cpp",
+                )
+            ],
         )
         self.assertEqual(report["status"], "violations")
         self.assertEqual(report["checks"]["application"]["sections"], ["2.13"])
         # The rule needs the complete observed graph, like dependency_graph.
         self.assertEqual(report["checks"]["application"]["expected_files"], 7)
-        relative = lambda item: str(Path(item).relative_to(root))
+        relative = lambda item: Path(item).relative_to(root).as_posix()
         self.assertEqual(
             [
                 (
@@ -1070,7 +1132,11 @@ kind = "application"
         self.assertEqual(dependency["unit"], "m_mailserver")
         self.assertEqual(
             [
-                (relative(edge["location"]["file"]), relative(edge["target"]), edge["compile_entries"])
+                (
+                    relative(edge["location"]["file"]),
+                    relative(edge["target"]),
+                    edge["compile_entries"],
+                )
                 for edge in dependency["includes"]
             ],
             [("src/balpu_client.cpp", "m_mailserver/m_mailserver_router.h", [3])],
@@ -1104,26 +1170,59 @@ kind = "application"
                 "m_app/app_main.cpp": "int main() { return 0; }\n",
                 "m_app/legacy.m.cpp": "int main() { return 0; }\n",
             },
-            entries=[self.command(name) for name in ("m_app/app_main.cpp", "m_app/legacy.m.cpp", "src/balpu_tool.cpp", "src/balpu_util.m.cpp")],
+            entries=[
+                self.command(name)
+                for name in (
+                    "m_app/app_main.cpp",
+                    "m_app/legacy.m.cpp",
+                    "src/balpu_tool.cpp",
+                    "src/balpu_util.m.cpp",
+                )
+            ],
         )
         self.assertEqual(report["status"], "violations")
-        relative = lambda item: str(Path(item).relative_to(root))
+        relative = lambda item: Path(item).relative_to(root).as_posix()
         self.assertEqual(
             [
-                (item["component"], relative(item["location"]["file"]), item["message"], item["evidence"][0]["kind"])
+                (
+                    item["component"],
+                    relative(item["location"]["file"]),
+                    item["message"],
+                    item["evidence"][0]["kind"],
+                )
                 for item in report["findings"]
             ],
             [
-                ("balpu_tool", "src/balpu_tool.cpp", "Function `main` is defined in `balpu_tool.cpp`, which is not an application entry file (`_main.cpp` in an application package).", "entry_function"),
-                ("balpu_util", "src/balpu_util.m.cpp", "Entry file `balpu_util.m.cpp` belongs to package `balpu` of kind library, not to an application package.", "entry_location"),
-                ("m_app", "m_app/legacy.m.cpp", "Function `main` is defined in `legacy.m.cpp`, which is not an application entry file (`_main.cpp` in an application package).", "entry_function"),
+                (
+                    "balpu_tool",
+                    "src/balpu_tool.cpp",
+                    "Function `main` is defined in `balpu_tool.cpp`, which is not an application entry file (`_main.cpp` in an application package).",
+                    "entry_function",
+                ),
+                (
+                    "balpu_util",
+                    "src/balpu_util.m.cpp",
+                    "Entry file `balpu_util.m.cpp` belongs to package `balpu` of kind library, not to an application package.",
+                    "entry_location",
+                ),
+                (
+                    "m_app",
+                    "m_app/legacy.m.cpp",
+                    "Function `main` is defined in `legacy.m.cpp`, which is not an application entry file (`_main.cpp` in an application package).",
+                    "entry_function",
+                ),
             ],
         )
         self.assertEqual(
             report["findings"][0]["evidence"][0],
             {
                 "kind": "entry_function",
-                "definition": {"file": str(root / "src/balpu_tool.cpp"), "line": 1, "column": 5, "offset": 4},
+                "definition": {
+                    "file": str(root / "src/balpu_tool.cpp"),
+                    "line": 1,
+                    "column": 5,
+                    "offset": 4,
+                },
                 "translation_unit": str(root / "src/balpu_tool.cpp"),
                 "entry_suffix": "_main.cpp",
                 "unit": "balpu",
@@ -1155,8 +1254,10 @@ package = "balpu"
         )
         self.assertEqual(report["checks"]["application"]["complete"], False)
         # Confirmed findings survive the incomplete status.
-        self.assertEqual([item["evidence"][0]["kind"] for item in report["findings"]], ["entry_function"])
-
+        self.assertEqual(
+            [item["evidence"][0]["kind"] for item in report["findings"]],
+            ["entry_function"],
+        )
 
     def test_irregular_units_follow_only_their_own_conventions(self):
         root = self.root
@@ -1214,7 +1315,9 @@ kind = "application"
             "Component `old` directly includes `m_app_main.h` of the application package `m_app`, "
             "which no other unit may depend on.",
         )
-        self.assertEqual(report["findings"][0]["evidence"][0]["includes"][0]["compile_entries"], [0])
+        self.assertEqual(
+            report["findings"][0]["evidence"][0]["includes"][0]["compile_entries"], [0]
+        )
 
         # A project may state its own conventions for an irregular kind.
         self.config(
@@ -1245,7 +1348,7 @@ package = "zlib"
 """
         )
         report = self.check([], 1)
-        relative = lambda item: str(Path(item).relative_to(root))
+        relative = lambda item: Path(item).relative_to(root).as_posix()
         self.assertEqual(
             [
                 (
@@ -1264,7 +1367,6 @@ package = "zlib"
         )
         # Legacy keeps no directory convention unless it is stated.
         self.assertEqual(report["checks"]["directory_layout"]["expected_files"], 0)
-
 
     def test_selected_components_anchor_the_application_rule(self):
         report = self.compile(
@@ -1304,11 +1406,15 @@ kind = "application"
         # of the protected package from outside is still reported.
         self.assertEqual(report["status"], "violations")
         self.assertEqual(
-            [(item["component"], item["evidence"][0]["kind"]) for item in report["findings"]],
+            [
+                (item["component"], item["evidence"][0]["kind"])
+                for item in report["findings"]
+            ],
             [("balpu_client", "application_dependency")],
         )
-        self.assertEqual(report["checks"]["application"]["components"], ["m_mailserver_router"])
-
+        self.assertEqual(
+            report["checks"]["application"]["components"], ["m_mailserver_router"]
+        )
 
     def test_application_packages_may_repeat_logical_names_across_packages(self):
         conventions = """
@@ -1367,10 +1473,17 @@ kind = "application"
         self.assertEqual(report["status"], "violations")
         self.assertEqual(
             [
-                (item["component"], item["evidence"][0]["kind"], item["evidence"][0]["symbol"])
+                (
+                    item["component"],
+                    item["evidence"][0]["kind"],
+                    item["evidence"][0]["symbol"],
+                )
                 for item in report["findings"]
             ],
-            [("m_one_other", "macro_name", "SHARED"), ("m_one_other", "symbol_name", "Shared")],
+            [
+                ("m_one_other", "macro_name", "SHARED"),
+                ("m_one_other", "symbol_name", "Shared"),
+            ],
         )
 
 

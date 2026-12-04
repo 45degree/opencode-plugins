@@ -1004,17 +1004,17 @@ sources = ["app/main.cpp"]
         )
         self.assertEqual((run.returncode, run.stderr), (0, ""), run.stderr)
         draft = tomllib.loads(run.stdout)
-        root = str(self.root)
         self.assertEqual(
             {name: table["sources"] for name, table in draft["components"].items()},
             {
                 "main": ["src/main.cpp"],
                 "inside": ["src/inside.cpp"],
-                "outside": [f"{root}/outside.cpp"],
+                "outside": [str(self.root / "outside.cpp")],
             },
         )
         self.assertEqual(
-            draft["components"]["outside"]["headers"], [f"{root}/outside.h"]
+            draft["components"]["outside"]["headers"],
+            [str(self.root / "outside.h")],
         )
         self.assertEqual(draft["components"]["inside"]["headers"], ["src/inside.h"])
 
