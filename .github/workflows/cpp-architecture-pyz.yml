@@ -1,13 +1,8 @@
 name: cpp-architecture pyz
 
-# 仓库分两个分支：
-#   cpp-architecture-tools : cpp-arch-check 的源码（本 workflow 只在这里）
-#   main                   : skill 文件
-#
-# 每次 push 到 tools 分支，或手动触发：linux-64、osx-arm64、win-64 各构建一个平台
-# pyz，分别用 Python 3.13、3.14、3.15 运行它，跑单元测试和真实分析冒烟测试。三个
-# 平台全部通过后，release job 把 pyz 挂到仓库固定的 Preview release（tag: preview）上。
-# 不打版本 tag。
+# Lives on cpp-architecture-tools only (main holds the skill files).
+# Every push or manual run builds the pyz on three platforms, runs it on
+# Python 3.13 to 3.15, and attaches the files to the "preview" release.
 
 on:
   push:
@@ -38,27 +33,21 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # pixi.toml 声明了 linux-64 / osx-64 / osx-arm64 / win-64，
-      # setup-pixi 会按当前 runner 自动选中对应平台的环境。
+      # The lock file pins every package; --locked keeps all platforms equal.
       - uses: prefix-dev/setup-pixi@v0.11.3
         with:
           cache: true
-          # pixi.lock 里钉死了各平台的具体版本；用 --locked 保证三平台装到同一份解析结果。
           locked: true
 
-      # build_pyz.py：先用 build_wheel.py 打出并修好平台 wheel。delocate / auditwheel
-      # 把 libclang 的动态依赖捆绑进包；Windows 的依赖和 licenses/ 里的许可文本在构建
-      # 时已由 build_support.py 复制进包。随后 shiv 把 wheel 压成单文件 pyz，wheel 删除。
+      # The repaired wheel is an intermediate; only the pyz stays in dist/.
       - name: Build the pyz
         run: pixi run pyz
 
-      # runner 镜像里没有 uv，测试步骤用它准备 3.13、3.14、3.15 三个解释器。
-      # setup-uv 不维护大版本号标签，所以钉死到具体版本。
+      # The runner image has no uv. The action has no major version tag.
       - uses: astral-sh/setup-uv@v10.4.2
 
-      # pyz 自带包和 libclang，但不带解释器。首次运行时 shiv 把它解包到 SHIV_ROOT；
-      # 单元测试把解包出的 site-packages 放进 PYTHONPATH，测的仍是 pyz 里的代码和
-      # 它捆绑的 libclang，而不是源码树。
+      # The pyz carries the package and libclang but no interpreter. Its first
+      # run unpacks it under SHIV_ROOT; the tests import from there.
       - name: Test the pyz on every supported Python
         shell: bash
         run: |
@@ -67,15 +56,14 @@ jobs:
           pyz="${GITHUB_WORKSPACE//\\//}/$(ls dist/*.pyz)"
           export SHIV_ROOT="${RUNNER_TEMP//\\//}/shiv"
           for version in 3.13 3.14 3.15; do
-            # No --quiet here: it silences the path that this command prints.
+            # --quiet would silence the path this command prints.
             python="$(uv python find "$version")"
             python="${python//\\//}"
             "$python" "$pyz" --version
-            # The first of these runs unpacks the pyz under SHIV_ROOT.
             site="$(find "$SHIV_ROOT" -type d -name site-packages -print -quit)"
             test -n "$site"
             PYTHONPATH="$site" "$python" -m unittest discover -s tests
-            # 真实分析冒烟：pyz 加载捆绑的 libclang -> 解析真实 TU -> 写报告。
+            # A real analysis: load the bundled libclang, parse, write a report.
             (cd examples/smoke && "$python" gen_compile_db.py)
             (cd examples/smoke && "$python" "$pyz" --config cpp-arch-check.toml)
             "$python" -c "import json; r = json.load(open('examples/smoke/build/report.json')); assert r['status'] == 'passed', r['status']; assert all(v['complete'] for v in r['checks'].values()); print('smoke on', '$version', r['status'])"
@@ -113,8 +101,8 @@ jobs:
             }
           done
 
-      # 固定一个 Preview release，tag 始终是 preview。同名资产先删再传，所以每次推送
-      # 都整体替换上一版；tag 最后才移到本次提交，上传中断时 release 说明仍指向旧版。
+      # One fixed release that holds nothing but the files. --clobber replaces
+      # same-named assets; renamed ones are dropped; the tag follows the commit.
       - name: Upload the pyz files to the preview release
         shell: bash
         env:
@@ -124,35 +112,14 @@ jobs:
           tag=preview
           repo="$GITHUB_REPOSITORY"
           sha="$GITHUB_SHA"
-          {
-            echo "# Preview"
-            echo
-            echo "构建自 \`$repo\` 的提交 \`${sha::7}\`（[运行记录](https://github.com/$repo/actions/runs/$GITHUB_RUN_ID)）。每次向 \`cpp-architecture-tools\` 推送都会整体替换这里的 pyz。"
-            echo
-            echo "## 安装"
-            echo
-            echo "仓库是私有的，下载前先 \`gh auth login\`。\`--pattern\` 换成 \`*manylinux*x86_64*\` 或 \`*win_amd64*\` 就是另外两个平台。"
-            echo
-            echo '```sh'
-            echo "gh release download preview --repo $repo --pattern '*macosx*.pyz'"
-            echo "python3.15 ./cpp-arch-check-*.pyz --config /path/to/cpp-arch-check.toml"
-            echo '```'
-            echo
-            echo "pyz 自带包和 libclang，需要 Python 3.13 到 3.15。机器上没有时交给 uv："
-            echo
-            echo '```sh'
-            echo "uv run --no-project --python 3.15 ./cpp-arch-check-*.pyz --config /path/to/cpp-arch-check.toml"
-            echo '```'
-          } > notes.md
           if ! gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
             if gh api "repos/$repo/git/refs/tags/$tag" >/dev/null 2>&1; then
-              gh release create "$tag" --repo "$repo" --prerelease --notes-file notes.md
+              gh release create "$tag" --repo "$repo" --prerelease --title Preview
             else
-              gh release create "$tag" --repo "$repo" --target "$sha" --prerelease --notes-file notes.md
+              gh release create "$tag" --repo "$repo" --target "$sha" --prerelease --title Preview
             fi
           fi
           gh release upload "$tag" dist/*.pyz --repo "$repo" --clobber
-          # A file that changed its name leaves an old asset behind; drop it.
           for name in $(gh release view "$tag" --repo "$repo" --json assets --jq '.assets[].name'); do
             if [ ! -f "dist/$name" ]; then
               gh release delete-asset "$tag" "$name" --repo "$repo" --yes
@@ -162,5 +129,4 @@ jobs:
           if [ "$ref" != "$sha" ]; then
             gh api --silent -X PATCH "repos/$repo/git/refs/tags/$tag" -f sha="$sha" -F force=true
           fi
-          gh release edit "$tag" --repo "$repo" --title Preview --prerelease --notes-file notes.md
           gh release view "$tag" --repo "$repo" --json tagName,isPrerelease,assets --jq '{tagName, isPrerelease, assets: [.assets[].name]}'

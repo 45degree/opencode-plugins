@@ -6,20 +6,12 @@
 
 ### 从 Preview release 下载
 
-每次向 `cpp-architecture-tools` 推送，CI 都会把三个平台的 pyz 挂到仓库的 Preview release（tag 是 `preview`）上，同名文件直接替换：
-
 ```sh
 gh release download preview --repo 45degree/skills --pattern '*macosx*.pyz'
-python3.15 ./cpp-arch-check-*.pyz --config /path/to/cpp-arch-check.toml
+uv run --no-project --python 3.15 ./cpp-arch-check-*.pyz --config cpp-arch-check.toml
 ```
 
-仓库是私有的，下载前先 `gh auth login`。`--pattern` 换成 `*manylinux*x86_64*` 或 `*win_amd64*` 就是另外两个平台。
-
-pyz 是单文件 zipapp，内嵌 libclang 与 Clang 内建头，目标机器不需要另装 LLVM。它不带解释器，需要 Python 3.13 到 3.15。首次运行会把它解包到 `~/.cache/shiv`，`SHIV_ROOT` 可以换位置。机器上没有合适的解释器时交给 uv：
-
-```sh
-uv run --no-project --python 3.15 ./cpp-arch-check-*.pyz --config /path/to/cpp-arch-check.toml
-```
+另外两个平台把 `--pattern` 换成 `*manylinux*x86_64*` 或 `*win_amd64*`。pyz 需要 Python 3.13 到 3.15。
 
 ### 从源码运行
 
@@ -31,11 +23,9 @@ pixi run cpp-arch-check --config /path/to/cpp-arch-check.toml
 
 ### pyz 与发布
 
-`pixi run pyz` 产出 `dist/cpp-arch-check-<版本>-<平台>.pyz`。setuptools 先打出含 libclang 的平台 wheel，delocate 或 auditwheel 再把 `libclang` 的动态依赖捆绑进包。Windows 上没有扩展模块可供 delvewheel 跟踪，DLL 依赖在构建时由 `build_support.py` 复制到 `libclang.dll` 旁边。随后 shiv 把 wheel 压成 pyz，中间产物 wheel 随即删除。构建时还会把 `licenses/` 里的第三方许可文本复制进 `cpp_arch_check/native/licenses/`，来源见其中的 `SOURCES.md`。
+`pixi run pyz` 产出 `dist/cpp-arch-check-<版本>-<平台>.pyz`：先打出含 libclang 及其动态依赖的平台 wheel，再用 shiv 压成单文件，wheel 随即删除。`licenses/` 里的第三方许可文本随包分发，来源见其中的 `SOURCES.md`。
 
-`pixi.toml` 声明支持 `linux-64`、`osx-64`、`osx-arm64` 和 `win-64`。
-
-仓库按分支分工：`cpp-architecture-tools` 是本工具的源码，`main` 是 skill 文件。`.github/workflows/cpp-architecture-pyz.yml` 只存在于 tools 分支。向该分支推送时，三个平台各构建一个 pyz，分别用 Python 3.13、3.14 和 3.15 运行它，跑单元测试和 `examples/smoke` 的真实分析。三个平台全部通过后，pyz 被上传到 Preview release，tag `preview` 移到这次构建的提交。所以不用打版本 tag，也不用改版本号。
+向 `cpp-architecture-tools` 推送时，CI 在三个平台构建 pyz，用 Python 3.13 到 3.15 测试后挂到 Preview release，同名文件直接替换。不打版本 tag。
 
 pyz 只在构建它的平台和架构上可用。开发环境可用 `LIBCLANG_FILE` 或 `CLANG_RESOURCE_DIR` 覆盖内置路径。设置 `CPP_ARCH_CHECK_PURE=1` 可以跳过 native 打包，生成不含 libclang 的纯 Python 产物。
 
