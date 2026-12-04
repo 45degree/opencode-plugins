@@ -66,6 +66,9 @@ jobs:
       - name: Build the wheel
         run: pixi run wheel
 
+      # runner 镜像里没有 uv，测试步骤用它准备 3.13、3.14、3.15 三个解释器。
+      - uses: astral-sh/setup-uv@v10
+
       # wheel 的标签是 py3-none-<平台>。用 uv 准备 3.13、3.14、3.15 三个解释器，各建一个
       # 只装了 wheel 的干净 venv：引导脚本、libclang 及其依赖都必须来自 wheel。
       # 不跑 `pixi run test`：那个任务依赖 editable install，这里要测的是最终产物。
