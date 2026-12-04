@@ -86,18 +86,20 @@ jobs:
             uv venv --quiet --python "$version" "$venv"
             if [ "$RUNNER_OS" = "Windows" ]; then
               bin="$venv/Scripts"
+              python="$bin/python.exe"
               tool="$bin/cpp-arch-check.exe"
             else
               bin="$venv/bin"
+              python="$bin/python"
               tool="$bin/cpp-arch-check"
             fi
-            uv pip install --quiet --python "$bin/python" --no-index --no-deps "$wheel"
+            uv pip install --quiet --python "$python" --no-index --no-deps "$wheel"
             "$tool" --version
-            "$bin/python" -m unittest discover -s tests
+            "$python" -m unittest discover -s tests
             # 真实分析冒烟：加载包内 libclang -> 解析真实 TU -> 写报告。
-            (cd examples/smoke && "$bin/python" gen_compile_db.py)
+            (cd examples/smoke && "$python" gen_compile_db.py)
             (cd examples/smoke && "$tool" --config cpp-arch-check.toml)
-            "$bin/python" -c "import json; r = json.load(open('examples/smoke/build/report.json')); assert r['status'] == 'passed', r['status']; assert all(v['complete'] for v in r['checks'].values()); print('smoke on', '$version', r['status'])"
+            "$python" -c "import json; r = json.load(open('examples/smoke/build/report.json')); assert r['status'] == 'passed', r['status']; assert all(v['complete'] for v in r['checks'].values()); print('smoke on', '$version', r['status'])"
           done
 
       - uses: actions/upload-artifact@v7
