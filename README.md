@@ -4,17 +4,22 @@
 
 ## 安装与运行
 
-### 从 PyPI 安装
+### 从 Preview release 安装
+
+每次向 `cpp-architecture-tools` 推送，CI 都会把三个平台的 wheel 挂到仓库的 Preview release（tag 是 `preview`）上，同名文件直接替换：
 
 ```sh
-pip install 45degree-cpp-architecture-checker
+gh release download preview --repo 45degree/skills --pattern '*macosx*.whl'
+pip install ./45degree_cpp_architecture_checker-*.whl
 cpp-arch-check --config /path/to/cpp-arch-check.toml
 ```
+
+仓库是私有的，下载前先 `gh auth login`。`--pattern` 换成 `*manylinux*x86_64*` 或 `*win_amd64*` 就是另外两个平台。
 
 发行名是 `45degree-cpp-architecture-checker`，导入名是 `cpp_arch_check`，命令是 `cpp-arch-check`。Linux、macOS arm64 和 Windows x86_64 三个平台各有一个 wheel，内嵌 libclang 与 Clang 内建头，目标机器不需要另装 LLVM。wheel 的标签是 `py3-none-<平台>`，libclang 通过 ctypes 加载，与 CPython 的版本和 ABI 无关，Python 3.13 到 3.15 都能安装。机器上没有合适的解释器时可以交给 uv：
 
 ```sh
-uvx --from 45degree-cpp-architecture-checker cpp-arch-check --config /path/to/cpp-arch-check.toml
+uvx --from ./45degree_cpp_architecture_checker-*.whl cpp-arch-check --config /path/to/cpp-arch-check.toml
 ```
 
 ### 从源码运行
@@ -31,14 +36,7 @@ pixi run cpp-arch-check --config /path/to/cpp-arch-check.toml
 
 `pixi.toml` 声明支持 `linux-64`、`osx-64`、`osx-arm64` 和 `win-64`。
 
-仓库按分支分工：`cpp-architecture-tools` 是本工具的源码，`main` 是 skill 文件。`.github/workflows/cpp-architecture-wheels.yml` 只存在于 tools 分支。向该分支推送时，三个平台各构建一个 wheel，分别装进 Python 3.13、3.14 和 3.15 的干净 venv，跑单元测试和 `examples/smoke` 的真实分析。推送 `v<版本>` tag 时走同一条流水线，tag 必须与 `pyproject.toml` 的 `version` 一致，通过后用仓库 secret `PYPI_API_TOKEN` 发布到 PyPI：
-
-```sh
-git tag v0.3.1
-git push origin v0.3.1
-```
-
-PyPI 不允许复用文件名，删除项目或版本之后也一样，所以内容有改动就要升版本号。
+仓库按分支分工：`cpp-architecture-tools` 是本工具的源码，`main` 是 skill 文件。`.github/workflows/cpp-architecture-wheels.yml` 只存在于 tools 分支。向该分支推送时，三个平台各构建一个 wheel，分别装进 Python 3.13、3.14 和 3.15 的干净 venv，跑单元测试和 `examples/smoke` 的真实分析。三个平台全部通过后，wheel 被上传到 Preview release，tag `preview` 移到这次构建的提交。所以不用打版本 tag，也不用改版本号。
 
 wheel 只在构建它的平台和架构上可用。开发环境可用 `LIBCLANG_FILE` 或 `CLANG_RESOURCE_DIR` 覆盖内置路径。设置 `CPP_ARCH_CHECK_PURE=1` 可以跳过 native 打包，生成不含 libclang 的纯 Python wheel。
 

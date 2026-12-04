@@ -4,17 +4,13 @@ name: cpp-architecture wheels
 #   cpp-architecture-tools : cpp-arch-check 的源码（本 workflow 只在这里）
 #   main                   : skill 文件
 #
-# 每次 push 到 tools 分支：linux-64、osx-arm64、win-64 各构建一个平台 wheel，
-# 在干净的 venv 里安装，跑单元测试和真实分析冒烟测试，不上传。
-#
-# 推送 v* tag：先核对 tag 与 pyproject.toml 的版本一致，构建和测试通过后，
-# 由 publish job 用仓库 secret PYPI_API_TOKEN 把三个 wheel 发到 PyPI。
-# PyPI 不允许复用文件名，所以只在整个流水线通过之后才上传，手动触发不上传。
+# 每次 push 到 tools 分支，或手动触发：linux-64、osx-arm64、win-64 各构建一个平台
+# wheel，在干净的 venv 里安装，跑单元测试和真实分析冒烟测试。三个平台全部通过后，
+# release job 把 wheel 挂到仓库固定的 Preview release（tag: preview）上。不打版本 tag。
 
 on:
   push:
     branches: [cpp-architecture-tools]
-    tags: ["v*"]
   workflow_dispatch:
 
 concurrency:
@@ -48,17 +44,6 @@ jobs:
           cache: true
           # pixi.lock 里钉死了各平台的具体版本；用 --locked 保证三平台装到同一份解析结果。
           locked: true
-
-      - name: Check that the tag matches the project version
-        if: github.ref_type == 'tag'
-        shell: bash
-        run: |
-          set -euo pipefail
-          version="$(pixi run python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])' | tail -1 | tr -d '\r')"
-          test "${GITHUB_REF_NAME#v}" = "$version" || {
-            echo "::error::tag $GITHUB_REF_NAME does not match version $version in pyproject.toml"
-            exit 1
-          }
 
       # build_wheel.py：setuptools 打平台 wheel；delocate / auditwheel 把 libclang
       # 的动态依赖捆绑进包（Windows 的依赖在构建时已由 build_support.py 复制）。
@@ -109,11 +94,12 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  publish:
-    name: publish wheels to PyPI
+  release:
+    name: attach the wheels to the preview release
     needs: build
-    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/download-artifact@v8
         with:
@@ -133,7 +119,51 @@ jobs:
             }
           done
 
-      - uses: pypa/gh-action-pypi-publish@release/v1
-        with:
-          user: __token__
-          password: ${{ secrets.PYPI_API_TOKEN }}
+      # 固定一个 Preview release，tag 始终是 preview。同名资产先删再传，所以每次推送
+      # 都整体替换上一版；tag 最后才移到本次提交，上传中断时 release 说明仍指向旧版。
+      - name: Upload the wheels to the preview release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=preview
+          repo="$GITHUB_REPOSITORY"
+          sha="$GITHUB_SHA"
+          {
+            echo "# Preview"
+            echo
+            echo "构建自 \`$repo\` 的提交 \`${sha::7}\`（[运行记录](https://github.com/$repo/actions/runs/$GITHUB_RUN_ID)）。每次向 \`cpp-architecture-tools\` 推送都会整体替换这里的 wheel。"
+            echo
+            echo "## 安装"
+            echo
+            echo "仓库是私有的，下载前先 \`gh auth login\`。\`--pattern\` 换成 \`*manylinux*x86_64*\` 或 \`*win_amd64*\` 就是另外两个平台。"
+            echo
+            echo '```sh'
+            echo "gh release download preview --repo $repo --pattern '*macosx*.whl'"
+            echo "pip install ./45degree_cpp_architecture_checker-*.whl"
+            echo "cpp-arch-check --config /path/to/cpp-arch-check.toml"
+            echo '```'
+            echo
+            echo "wheel 的标签是 \`py3-none-<平台>\`，libclang 通过 ctypes 加载，Python 3.13 到 3.15 通用。"
+          } > notes.md
+          if ! gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
+            if gh api "repos/$repo/git/refs/tags/$tag" >/dev/null 2>&1; then
+              gh release create "$tag" --repo "$repo" --prerelease --notes-file notes.md
+            else
+              gh release create "$tag" --repo "$repo" --target "$sha" --prerelease --notes-file notes.md
+            fi
+          fi
+          gh release upload "$tag" dist/*.whl --repo "$repo" --clobber
+          # A wheel that changed its name leaves an old asset behind; drop it.
+          for name in $(gh release view "$tag" --repo "$repo" --json assets --jq '.assets[].name'); do
+            if [ ! -f "dist/$name" ]; then
+              gh release delete-asset "$tag" "$name" --repo "$repo" --yes
+            fi
+          done
+          ref="$(gh api "repos/$repo/git/refs/tags/$tag" --jq .object.sha)"
+          if [ "$ref" != "$sha" ]; then
+            gh api --silent -X PATCH "repos/$repo/git/refs/tags/$tag" -f sha="$sha" -F force=true
+          fi
+          gh release edit "$tag" --repo "$repo" --title Preview --prerelease --notes-file notes.md
+          gh release view "$tag" --repo "$repo" --json tagName,isPrerelease,assets --jq '{tagName, isPrerelease, assets: [.assets[].name]}'
