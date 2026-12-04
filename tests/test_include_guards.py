@@ -168,6 +168,41 @@ sources = ["core.cpp"]
             },
         )
 
+    def test_crlf_headers_report_the_same_lines_and_columns(self):
+        project = self.project
+        project.config(
+            """
+[checks.include_guards]
+[components.core]
+headers = ["include/mismatch.hpp", "include/after.hpp"]
+sources = ["core.cpp"]
+"""
+        )
+        # A Windows checkout carries CRLF; lines and columns do not change.
+        (project.root / "include").mkdir()
+        (project.root / "include/mismatch.hpp").write_bytes(
+            b"#ifndef MISMATCH\r\n#define OTHER\r\nint e;\r\n#endif\r\n"
+        )
+        (project.root / "include/after.hpp").write_bytes(
+            b"#ifndef AFTER\r\n#define AFTER\r\nint a;\r\n#endif\r\nint b;\r\n"
+        )
+        project.write("core.cpp", "#include <cstddef>\nint main() {}\n")
+        report = project.check([project.command("core.cpp")], 1)
+        self.assertEqual(report["status"], "violations")
+        located = {
+            (Path(item["location"]["file"]).name, item["location"]["line"]): item
+            for item in report["findings"]
+        }
+        self.assertEqual(
+            {key: item["evidence"][0]["kind"] for key, item in located.items()},
+            {
+                ("mismatch.hpp", 1): "define_mismatch",
+                ("after.hpp", 5): "content_after_guard",
+            },
+        )
+        define = located["mismatch.hpp", 1]["evidence"][0]["define"]
+        self.assertEqual((define["line"], define["column"]), (2, 1))
+
     def test_duplicate_guards_are_found_even_when_a_header_is_never_entered(self):
         self.project.config(
             """

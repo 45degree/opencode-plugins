@@ -26,7 +26,7 @@ class OwnershipSuggestionsTest(unittest.TestCase):
     def root(self):
         return self.project.root
 
-    def suggest(self, commands, *arguments):
+    def suggest(self, commands, *arguments, text=True):
         self.project.write("build/compile_commands.json", json.dumps(commands))
         return subprocess.run(
             [
@@ -40,7 +40,7 @@ class OwnershipSuggestionsTest(unittest.TestCase):
             ],
             cwd=self.root,
             capture_output=True,
-            text=True,
+            text=text,
         )
 
     def database_only_project(self, head=""):
@@ -105,6 +105,18 @@ sources = ["app/main.cpp"]
         # Read-only: no report, no configuration change.
         self.assertFalse((self.root / "build/report.json").exists())
         self.assertEqual((self.root / "cpp-arch-check.toml").read_text(), original)
+
+    def test_a_crlf_configuration_is_printed_byte_for_byte(self):
+        commands = self.database_only_project()
+        original = (self.root / "cpp-arch-check.toml").read_bytes()
+        crlf = original.replace(b"\n", b"\r\n")
+        (self.root / "cpp-arch-check.toml").write_bytes(crlf)
+        run = self.suggest(commands, text=False)
+        self.assertEqual((run.returncode, run.stderr), (0, b""), run.stderr)
+        # No newline translation: CRLF must not come out as CR CR LF, and the
+        # proposals that follow keep their own LF endings.
+        self.assertTrue(run.stdout.startswith(crlf), run.stdout)
+        self.assertNotIn(b"\r", run.stdout[len(crlf) :])
 
     def test_duplicate_entries_count_once_and_keep_every_compile_entry(self):
         commands = self.database_only_project('exclude_dirs = ["vendor"]\n')
@@ -1109,11 +1121,15 @@ sources = ["main.cpp"]
         # A path that nothing occupies receives the draft and nothing else.
         run = self.suggest(commands, "--output", "reviewed.toml")
         self.assertEqual((run.returncode, run.stdout, run.stderr), (0, "", ""))
-        self.assertTrue((self.root / "reviewed.toml").read_text().startswith(config.read_text()))
+        self.assertTrue(
+            (self.root / "reviewed.toml").read_text().startswith(config.read_text())
+        )
         self.assertFalse((self.root / "build/report.json").exists())
         # A symlinked directory is seen through when it names the config.
         (self.root / "alias").symlink_to(self.root, target_is_directory=True)
-        run = self.suggest(commands, "--output", self.root / "alias/cpp-arch-check.toml")
+        run = self.suggest(
+            commands, "--output", self.root / "alias/cpp-arch-check.toml"
+        )
         self.assertEqual((run.returncode, run.stdout), (2, ""))
         self.assertIn("the draft would replace the configuration", run.stderr)
 
@@ -1158,7 +1174,10 @@ sources = ["main.cpp"]
         draft = tomllib.loads(run.stdout)
         self.assertEqual(
             {name: sorted(table) for name, table in draft["components"].items()},
-            {"balpu_parser": ["headers", "sources"], "balpu_scanner": ["headers", "sources"]},
+            {
+                "balpu_parser": ["headers", "sources"],
+                "balpu_scanner": ["headers", "sources"],
+            },
         )
         self.assertNotIn("vendored", run.stdout)
         self.assertIn(
@@ -1168,7 +1187,9 @@ sources = ["main.cpp"]
             run.stdout,
         )
         # Populated with one check, the reviewed draft runs as it is.
-        (self.root / "cpp-arch-check.toml").write_text(run.stdout + "\n[checks.dependency_graph]\n")
+        (self.root / "cpp-arch-check.toml").write_text(
+            run.stdout + "\n[checks.dependency_graph]\n"
+        )
         report = self.project.check(commands, 0)
         self.assertEqual(report["status"], "passed")
         self.assertEqual(
@@ -1220,9 +1241,7 @@ sources = ["main.cpp"]
                 run = self.suggest(commands)
                 if drafting is None:
                     self.assertEqual((run.returncode, run.stderr), (0, ""), run.stderr)
-                    self.assertTrue(
-                        run.stdout.startswith(base + sections), run.stdout
-                    )
+                    self.assertTrue(run.stdout.startswith(base + sections), run.stdout)
                     tomllib.loads(run.stdout)
                 else:
                     self.assertEqual(run.returncode, 2)

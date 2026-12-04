@@ -93,7 +93,7 @@ headers = ["include/provider.hpp"]
         findings = {
             (
                 Path(item["location"]["file"]).name,
-                item["evidence"][0]["header"].rsplit("/", 1)[-1],
+                Path(item["evidence"][0]["header"]).name,
             ): item
             for item in report["findings"]
         }
@@ -185,7 +185,7 @@ sources = ["client.cpp"]
         report = project.check([forced], 1)
         self.assertEqual(report["status"], "violations")
         findings = {
-            item["evidence"][0]["header"].rsplit("/", 1)[-1]: item
+            Path(item["evidence"][0]["header"]).name: item
             for item in report["findings"]
         }
         (masked,) = [item for name, item in findings.items() if name == "a.hpp"]
@@ -238,7 +238,7 @@ sources = ["client.cpp"]
         )
         self.assertEqual(report["findings"], [])
         gaps = {
-            item["file"].rsplit("/", 1)[-1]: item
+            Path(item["file"]).name: item
             for item in report["diagnostics"]
             if item["code"] == "no_compile_context"
         }
@@ -308,7 +308,7 @@ headers = ["include/provider.hpp"]
         report = project.check([project.command("client.cpp")], 1)
         self.assertEqual(
             [
-                (item["rule"], item["location"]["file"].rsplit("/", 1)[-1])
+                (item["rule"], Path(item["location"]["file"]).name)
                 for item in report["findings"]
             ],
             [("transitive_include", "core.inl")],
@@ -366,10 +366,7 @@ sources = ["client.cpp"]
             },
         )
         self.assertEqual(
-            [
-                item["evidence"][0]["header"].rsplit("/", 1)[-1]
-                for item in report["findings"]
-            ],
+            [Path(item["evidence"][0]["header"]).name for item in report["findings"]],
             ["core.inl"],
         )
         self.assertEqual(report["findings"][0]["location"]["line"], 1)
@@ -468,20 +465,24 @@ headers = ["include/types.h", "include/pointer.h"]
 sources = ["main.c"]
 """
         )
-        project.write("include/types.h", "size_t width;\n")
+        # Not size_t: Clang predefines it in C mode for the MSVC target.
+        project.write("include/width.h", "typedef int width_t;\n")
+        project.write("include/types.h", "width_t width;\n")
         project.write(
             "include/pointer.h",
             "#include <stddef.h>\ninline int *pointer(void *raw) { return raw; }\n",
         )
         project.write(
-            "main.c", '#include <stddef.h>\n#include "types.h"\n#include "pointer.h"\n'
+            "main.c",
+            '#include <stddef.h>\n#include "width.h"\n#include "types.h"\n'
+            '#include "pointer.h"\n',
         )
         report = project.check([project.command("main.c", driver="cc")], 1)
         (finding,) = report["findings"]
         self.assertEqual(finding["location"]["file"], project.path("include/types.h"))
         self.assertEqual(finding["location"]["line"], 1)
         self.assertIn(
-            "unknown type name 'size_t'",
+            "unknown type name 'width_t'",
             finding["evidence"][0]["diagnostics"][0]["message"],
         )
         self.assertEqual(

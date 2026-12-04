@@ -20,7 +20,9 @@ class Project:
     def write(self, name, contents):
         path = self.root / name
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(contents, encoding="utf-8")
+        # Bytes, not text mode: fixtures keep LF on Windows, where Clang
+        # offsets are compared against them.
+        path.write_bytes(contents.encode("utf-8"))
 
     def path(self, name):
         return str(self.root / name)

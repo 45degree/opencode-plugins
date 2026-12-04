@@ -16,7 +16,9 @@ class CLITest(unittest.TestCase):
     def write(self, name, contents):
         path = self.root / name
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(contents, encoding="utf-8")
+        # Bytes, not text mode: fixtures keep LF on Windows, where Clang
+        # offsets are compared against them.
+        path.write_bytes(contents.encode("utf-8"))
 
     def config(self, sections):
         self.write(
@@ -95,11 +97,9 @@ own_headers = { "core.cpp" = "include/a/name.hpp", "has code.cpp" = "include/a/n
         }
         self.assertEqual(set(findings), {"detail.cpp", "has code.cpp"})
         self.assertEqual(findings["has code.cpp"]["evidence"][0]["first_token"], "int")
-        self.assertTrue(
-            findings["detail.cpp"]["evidence"][0]["actual_include"].endswith(
-                "/wrong/name.hpp"
-            )
-        )
+        actual = findings["detail.cpp"]["evidence"][0]["actual_include"]
+        self.assertEqual(Path(actual).name, "name.hpp")
+        self.assertIn("/wrong/", actual.replace("\\", "/"))
 
     def test_cycle_unites_active_edges_and_retains_compile_evidence(self):
         self.config(
@@ -216,7 +216,7 @@ headers = ["include/provider.hpp"]
         )
         report = self.check([self.command("client.cpp")], 1)
         (item,) = report["findings"]
-        self.assertTrue(item["location"]["file"].endswith("/client.hpp"))
+        self.assertEqual(Path(item["location"]["file"]).name, "client.hpp")
         self.write(
             "include/client.hpp",
             '#include "provider.hpp"\ninline int client() { return provided(); }\n',

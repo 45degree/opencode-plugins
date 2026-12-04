@@ -403,7 +403,10 @@ def _array_of(values) -> str:
 
 
 def _display(path: Path, base: Path) -> str:
-    return str(path.relative_to(base)) if path.is_relative_to(base) else str(path)
+    """POSIX spelling below the base; other paths keep the platform spelling."""
+    if path.is_relative_to(base):
+        return path.relative_to(base).as_posix()
+    return str(path)
 
 
 def _entries(indices) -> str:

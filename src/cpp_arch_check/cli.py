@@ -1,5 +1,7 @@
 import argparse
+import errno
 from importlib.metadata import version
+import io
 import json
 import os
 from pathlib import Path
@@ -56,8 +58,13 @@ def _write_text(output: Path, text: str) -> None:
 
 def _write_draft(output: Path, text: str) -> None:
     """Create the draft file; an existing path, symlink included, is refused."""
-    # O_EXCL fails for any existing entry, so neither a symlink nor a file
-    # created meanwhile can be replaced. No temporary file replaces anything.
+    # lexists() does not follow symlinks, so a dangling link is refused too.
+    if os.path.lexists(output):
+        raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), str(output))
+    # O_EXCL catches an entry that appears between the check and the open. On
+    # Windows it follows symlinks and opens a directory with an access error,
+    # so the check above is what keeps existing paths safe. No temporary file
+    # replaces anything.
     descriptor = os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8", newline="") as stream:
@@ -77,6 +84,10 @@ def _suggest_ownership(options, config_file: Path, config: Config) -> int:
         options.cmake_api,
     )
     if options.output is None:
+        # The draft starts with the configuration verbatim. Translating line
+        # endings would turn its CRLF into CR CR LF on Windows.
+        if isinstance(sys.stdout, io.TextIOWrapper):
+            sys.stdout.reconfigure(newline="")
         sys.stdout.write(draft)
         return 0
     # The comparison follows symlinks; the write refuses any existing path.

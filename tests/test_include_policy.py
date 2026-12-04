@@ -1,3 +1,4 @@
+from pathlib import Path
 import unittest
 
 try:
@@ -1089,10 +1090,7 @@ allow = []
             (3, 2, False),
         )
         self.assertEqual(
-            [
-                (item["code"], item["file"].rsplit("/", 1)[1])
-                for item in report["diagnostics"]
-            ],
+            [(item["code"], Path(item["file"]).name) for item in report["diagnostics"]],
             [("source_not_analyzed", "missing.cpp")],
         )
 
