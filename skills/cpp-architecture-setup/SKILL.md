@@ -7,11 +7,13 @@ description: >
   仅在用户显式要求时使用（手动调用）：给项目接入/初始化 C++ 物理架构检查、生成
   cpp-arch-check 配置、修 setup 诊断。不要让其他 skill 或流程自动调用本 skill。
   不用于：日常运行检查、修业务代码里的架构违规（用 cpp-architecture-check）。
+disable-model-invocation: true
+opencode/autoinvoke: false
 ---
 
 # cpp-architecture-setup
 
-本 skill 由用户手动调用：只在用户明确要求初始化或修复 setup 时执行；check 的前置条件不满足时，提示用户来运行本 skill，不要自动进入。
+本 skill 在 frontmatter 里关闭了模型自动调用（`disable-model-invocation: true`、`opencode/autoinvoke: false`），由用户手动触发；check 前置不满足时只提示用户运行本 skill，不要自动进入。
 
 在 `<项目>/.cpp-architecture/` 产出一份**证据完整**的配置，让之后每次运行都不会把"没看到"报成"没问题"。
 
