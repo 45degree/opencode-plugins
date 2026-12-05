@@ -6,13 +6,19 @@ description: >
   （组件边界、聚合层次、可测试性、依赖形状、接口复用）。
   触发：要求检查 C++ 代码库架构 / 组件依赖 / 循环依赖 / 头文件卫生 / 物理设计、
   重构拆包分层后做对比、修 cpp-arch-check 报告。
-  不用于：初始化配置与消除 setup 诊断（用 cpp-architecture-setup）、纯逻辑设计、代码风格、
-  编译错误排查、性能调优本身。
+  不用于：初始化配置与消除 setup 诊断（那是用户手动运行的 cpp-architecture-setup）、纯逻辑设计、
+  代码风格、编译错误排查、性能调优本身。
 ---
 
 # cpp-architecture-check
 
-前置：`.cpp-architecture/cpp-arch-check.toml` 已就绪。没有就先跑 `cpp-architecture-setup`，不要跳过 setup 直接评审。
+前置条件（同时满足才继续）：
+
+- `.cpp-architecture/cpp-arch-check.toml` 存在；
+- 最近一次检查 `status ∈ {passed, violations}`；
+- `diagnostics` 为空，`checks.*.complete` 全为 `true`。
+
+任一不满足 → 停止评审，告知用户配置尚未就绪、需要运行 `cpp-architecture-setup`。不要自动执行 setup，也不要绕过前置条件。
 
 书的方法体系自下而上五层，评审定位、违规归因、修复叙述都按这个骨架：
 
@@ -43,16 +49,16 @@ python3 .cpp-architecture/bin/cpp-arch-check-*.pyz \
   --config .cpp-architecture/cpp-arch-check.toml ; echo $?
 ```
 
-Windows 用 `python` 调用；pyz 缺失时回 `cpp-architecture-setup` 第 1 步下载。
+Windows 用 `python` 调用；pyz 缺失时提示用户运行 `cpp-architecture-setup`。
 
 | 码 | status | 含义 |
 | --- | --- | --- |
 | 0 | `passed` | 全部规则覆盖完整、无违规 |
 | 1 | `violations` | 覆盖完整、有违规 |
-| 2 | `incomplete` / `error` | 覆盖不完整（或配置错/运行失败），即便零 findings 也不算通过 |
+| 2 | `incomplete` / `error` | 配置未就绪：停止评审，请用户运行 `cpp-architecture-setup` |
 
 报告里按顺序看：`status` → `diagnostics` → `checks.<rule>.complete` → `findings` → `hints`。
-**`complete == false` 或 diagnostics 非空时，"零 findings" 不是合规**——回到 `cpp-architecture-setup` 消诊断，不要在 check 里改配置了事。
+**`complete == false` 或 diagnostics 非空时，"零 findings" 不是合规**，也说明前置条件不成立：停止评审，把缺口交回 `cpp-architecture-setup`（由用户手动运行），不要在 check 里改配置了事。
 每条 finding 的 `evidence[*].compile_entries` 是编译数据库 0 基下标（`evidence` 是数组），修之前先回到那条命令确认。
 
 ### 2. 修脚本查出的错
