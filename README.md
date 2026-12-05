@@ -29,7 +29,7 @@ pixi run cpp-arch-check --config /path/to/cpp-arch-check.toml
 
 pyz 只在构建它的平台和架构上可用。开发环境可用 `LIBCLANG_FILE` 或 `CLANG_RESOURCE_DIR` 覆盖内置路径。设置 `CPP_ARCH_CHECK_PURE=1` 可以跳过 native 打包，生成不含 libclang 的纯 Python 产物。
 
-待检查项目仍需提供自己的编译数据库、系统或标准库头文件，以及用到的第三方和生成头文件。
+待检查项目仍需提供自己的编译数据库，以及用到的第三方和生成头文件。工具按编译条目里的编译器读取默认搜索路径，环境自己的标准库和第三方头（例如 Pixi 环境里的 MLIR 头）无需再设环境变量。
 
 将 [`examples/cpp-arch-check.toml`](examples/cpp-arch-check.toml) 复制到目标项目，按实际文件修改组件归属。相对路径以配置文件所在目录为基准。排除目录下的文件不参与规则判断，但如果编译需要它们，Clang 仍可读取。单头组件自动把该头作为自身头；启用自身头检查的多头组件需填写 `own_headers`。规则可用 `components = ["core"]` 限定范围；环检查仍查看完整组件图。
 
@@ -59,7 +59,7 @@ pyz 只在构建它的平台和架构上可用。开发环境可用 `LIBCLANG_FI
 | `protocol_class` (§1.7.5、§3.11.7) | 检查显式标记类的数据成员、纯虚函数、非内联虚析构和基类。析构定义须在本组件源文件中。 |
 | `procedural_interface` (§3.11.7) | 验证显式声明的 C 过程接口映射、物理分离、同层包含及普通头在已观测到的 C 编译上下文中的解析。 |
 
-规则需要在 `[checks.<规则名>]` 中启用。`[components.<组件名>]` 下的 `private_patterns` 接受实体名通配模式。普通头 `.h`、`.hh`、`.hpp`、`.hxx` 默认参与独立解析；片段仍参与其他相关规则。用 `header_kinds` 按头文件指定 `standalone` 或 `fragment`。
+规则需要在 `[checks.<规则名>]` 中启用。每张规则表可用 `components = ["core"]` 限定范围，或用 `except_components = ["vendor"]` 从默认的全部组件里减去；两者重名或减到空都报配置错误。提示表同样接受这两个键。`[components.<组件名>]` 下的 `private_patterns` 接受实体名通配模式。普通头 `.h`、`.hh`、`.hpp`、`.hxx` 默认参与独立解析；片段仍参与其他相关规则。用 `header_kinds` 按头文件指定 `standalone` 或 `fragment`。
 
 `[components.<组件名>]` 的 `subordinate_to` 声明同包父组件。子组件名使用父组件名加下划线作为前缀；父组件及其祖先可以直接包含子组件的头文件。
 
@@ -107,7 +107,11 @@ pyz 只在构建它的平台和架构上可用。开发环境可用 `LIBCLANG_FI
 
 ## 编译数据库与报告
 
-编译数据库支持 Linux 上 Clang 或 GCC 驱动的 `arguments` 和符合 POSIX 引号规则的 `command`。分析使用编译条目的 `directory`，不启动编译命令。预编译头、C++ 模块、响应文件及编译器插件参数不受支持。
+编译数据库支持 Linux 上 Clang 或 GCC 驱动的 `arguments` 和符合 POSIX 引号规则的 `command`。分析使用编译条目的 `directory`，不执行编译条目本身。预编译头、C++ 模块、响应文件及编译器插件参数不受支持。
+
+对每个出现的编译器，工具运行一次 `-E -v -x c++ -` 读取它的默认包含路径，并作为系统头目录加入解析。这样编译数据库所属环境（例如 Pixi 或 conda）的标准库和随环境安装的第三方头无需再通过 `CPLUS_INCLUDE_PATH` 提供。数据库里的编译器不存在或没有输出搜索列表时，退回条目自身的参数；带 `-nostdinc` 或 `-nostdinc++` 的条目不加这些目录。
+
+环境变量按编译器语义处理：`CPATH` 等同 `-I`，引入的头算项目文件；`CPLUS_INCLUDE_PATH` 等同系统头目录。用 `-I` 引入的第三方头和生成 `.inc` 仍算未登记头，需要时把它们所在目录写进 `exclude_dirs`。
 
 报告的 `checks` 记录每条规则的文件覆盖，`findings` 保存违规，`diagnostics` 记录编译或分析问题。`compilation.entries` 按原数据库条目统计解析、排除与错误；`translation_units` 保留按实际解析命令统计的口径。文件位置使用绝对路径、从 1 开始的行列和从 0 开始的字节偏移；`compile_entries` 是原数据库数组里从 0 开始的条目索引。同一位置的相同未解析引用诊断合并，保留所有相关索引。
 

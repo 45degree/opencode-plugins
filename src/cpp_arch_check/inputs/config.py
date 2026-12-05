@@ -442,6 +442,35 @@ def resolve_path(root: Path, value: Any, field: str) -> Path:
     return (root / value).resolve()
 
 
+def _selection(
+    options: dict, components: set[str], field: str, allow_empty: bool
+) -> tuple[frozenset[str], bool]:
+    """Return the components an option table selects and whether it defaulted.
+
+    ``except_components`` subtracts from the same selection ``components``
+    builds; both must name known components and must not overlap.
+    """
+    listed = "components" in options
+    base = frozenset(
+        _strings(options.get("components", sorted(components)), f"{field}.components")
+    )
+    exceptions = frozenset(
+        _strings(options.get("except_components", []), f"{field}.except_components")
+    )
+    if not exceptions <= components:
+        raise ValueError(f"{field}.except_components must select known components")
+    if listed and exceptions & base:
+        raise ValueError(
+            f"{field}.except_components must not overlap {field}.components"
+        )
+    # With no component declared, a check may only default to all of them.
+    defaulted = allow_empty and not listed and not exceptions
+    selected = base - exceptions
+    if not selected and not defaulted:
+        raise ValueError(f"{field} selects no component")
+    return selected, defaulted
+
+
 def _checks(
     document: dict,
     components: set[str],
@@ -460,7 +489,7 @@ def _checks(
         options = _table(options, field)
         _fields(
             options,
-            {"enabled", "components"}
+            {"enabled", "components", "except_components"}
             | _RULE_OPTIONS.get(rule, set())
             | set(LAYOUT_OPTIONS.get(rule, ())),
             field,
@@ -468,14 +497,7 @@ def _checks(
         switch = options.get("enabled", True)
         if type(switch) is not bool:
             raise ValueError(f"{field}.enabled must be a boolean")
-        listed = "components" in options
-        selected = frozenset(
-            _strings(
-                options.get("components", sorted(components)), f"{field}.components"
-            )
-        )
-        # With no component declared, a check may only default to all of them.
-        defaulted = allow_empty and not listed
+        selected, defaulted = _selection(options, components, field, allow_empty)
         if (not selected and not defaulted) or not selected <= components:
             raise ValueError(f"{field}.components must select known components")
         if switch:
@@ -490,7 +512,9 @@ def _hints(
 ) -> dict[str, frozenset[str]]:
     """Read the advisory hints, each with its own component selection."""
     tables = _named_tables(
-        document.get("hints", {}), "hints", {"enabled", "components"}
+        document.get("hints", {}),
+        "hints",
+        {"enabled", "components", "except_components"},
     )
     unknown = tables.keys() - HINT_SECTIONS.keys()
     if unknown:
@@ -501,14 +525,7 @@ def _hints(
         switch = options.get("enabled", True)
         if type(switch) is not bool:
             raise ValueError(f"{field}.enabled must be a boolean")
-        listed = "components" in options
-        selected = frozenset(
-            _strings(
-                options.get("components", sorted(components)),
-                f"{field}.components",
-            )
-        )
-        defaulted = allow_empty and not listed
+        selected, defaulted = _selection(options, components, field, allow_empty)
         if (not selected and not defaulted) or not selected <= components:
             raise ValueError(f"{field}.components must select known components")
         if switch:

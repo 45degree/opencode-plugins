@@ -201,15 +201,10 @@ def _diagnostics(translation) -> tuple[list, int]:
 
 
 def entry_facts(task) -> EntryFacts:
-    """Parse one compile entry; the worker of the serial and the pool path."""
-    index, source, directory, arguments = task
-    if arguments is None:
-        return EntryFacts(
-            index, source, False, "the compile entry has no usable command"
-        )
+    """Parse one prepared compile entry; the worker of the serial and pool path."""
+    index, source, directory, argv = task
     analyzer = _analyzer()
     try:
-        argv = analysis_arguments(list(arguments), analyzer.resource_dir)
         translation = analyzer.translation_unit(argv, Path(directory))
     except Exception as error:  # libclang raises plain exceptions
         return EntryFacts(index, source, False, f"{type(error).__name__}: {error}")
@@ -239,8 +234,8 @@ def _entry_key(source: Path, directory, arguments) -> str:
     return digest.hexdigest()
 
 
-def _cache_file(cache, source: Path, directory, arguments) -> Path:
-    return Path(cache) / f"{_entry_key(source, directory, arguments)}.json"
+def _cache_file(cache, key: str) -> Path:
+    return Path(cache) / f"{key}.json"
 
 
 def _fresh(path: Path) -> bool:
@@ -322,11 +317,33 @@ def _store(path: Path, entry: EntryFacts) -> None:
 def collect(tasks, jobs: int = 1, cache=None) -> DraftFacts:
     """Parse the tasks, reusing cached facts when every seen file is unchanged.
 
-    Entries with the same source, directory and arguments are parsed once; the
-    facts are shared, but every entry keeps its own index.
+    Entries with the same source, directory and analysis arguments are parsed
+    once; the facts are shared, but every entry keeps its own index.
     """
     facts = DraftFacts()
-    keys = [(task, _entry_key(task[1], task[2], task[3])) for task in tasks]
+    analyzer = _analyzer()
+    prepared = []
+    failures = []
+    for task in tasks:
+        index, source, directory, arguments = task
+        if arguments is None:
+            failures.append(
+                EntryFacts(
+                    index, source, False, "the compile entry has no usable command"
+                )
+            )
+            continue
+        try:
+            argv = analysis_arguments(
+                list(arguments), analyzer.resource_dir, Path(directory)
+            )
+        except Exception as error:  # the same failures the parser would report
+            failures.append(
+                EntryFacts(index, source, False, f"{type(error).__name__}: {error}")
+            )
+            continue
+        prepared.append((index, source, directory, argv))
+    keys = [(task, _entry_key(task[1], task[2], task[3])) for task in prepared]
     entries: dict[str, EntryFacts] = {}
     pending = []
     seen = set()
@@ -336,7 +353,7 @@ def collect(tasks, jobs: int = 1, cache=None) -> DraftFacts:
             continue
         seen.add(key)
         if cache is not None:
-            path = _cache_file(cache, task[1], task[2], task[3])
+            path = _cache_file(cache, key)
             if path.is_file() and _fresh(path):
                 try:
                     entries[key] = _load(path)
@@ -353,13 +370,15 @@ def collect(tasks, jobs: int = 1, cache=None) -> DraftFacts:
     for (task, key), entry in zip(pending, parsed):
         entries[key] = entry
         if cache is not None:
-            _store(_cache_file(cache, task[1], task[2], task[3]), entry)
+            _store(_cache_file(cache, key), entry)
     facts.reused = cache_hits
+    facts.failed = len(failures)
     for entry in parsed:
         if entry.ok:
             facts.parsed += 1
         else:
             facts.failed += 1
+    facts.entries.extend(failures)
     for task, key in keys:
         template = entries[key]
         facts.entries.append(

@@ -1,9 +1,12 @@
 from collections.abc import Iterator
 from dataclasses import dataclass
 import json
+import os
 from pathlib import Path
 import re
 import shlex
+import shutil
+import subprocess
 
 from .config import Config, OutputConflict, resolve_path
 
@@ -12,6 +15,18 @@ _DRIVER = re.compile(
     r"(?:[\w.+-]+-)?(?:clang\+\+|clang|g\+\+|gcc|c\+\+|cc)(?:-[\d.]+)?"
 )
 _WRAPPERS = {"ccache", "sccache"}
+_DIRECTORY_OPTIONS = ("-I", "-isystem", "-iquote", "-idirafter", "-iframework", "-F")
+_NO_STANDARD_INCLUDES = ("-nostdinc", "-nostdinc++", "--no-standard-includes")
+_INCLUDE_ENVIRONMENT = {
+    "CPATH",
+    "C_INCLUDE_PATH",
+    "CPLUS_INCLUDE_PATH",
+    "OBJC_INCLUDE_PATH",
+    "OBJCPLUS_INCLUDE_PATH",
+}
+_SEARCH_START = "#include <...> search starts here:"
+_SEARCH_END = "End of search list."
+_FRAMEWORK = "(framework directory)"
 _UNSUPPORTED = {
     "-cc1",
     "-cc1as",
@@ -205,15 +220,127 @@ def input_language(arguments: tuple[str, ...], position: int) -> str | None:
     return None
 
 
-def analysis_arguments(
-    arguments: list[str], resource_dir: Path | None
-) -> tuple[str, ...]:
-    if any("\0" in arg for arg in arguments):
-        raise ValueError("arguments must be an array of strings")
+@dataclass(frozen=True)
+class Toolchain:
+    """The include search paths a compiler reports for itself."""
+
+    includes: tuple[str, ...] = ()
+    frameworks: tuple[str, ...] = ()
+
+
+_TOOLCHAINS: dict[tuple[str, int], Toolchain | None] = {}
+
+
+def _driver(arguments: list[str]) -> tuple[str, list[str]]:
+    """Return the compiler and the arguments without a compile-cache wrapper."""
     if arguments and Path(arguments[0]).name in _WRAPPERS:
         arguments = arguments[1:]
     if not arguments or not _DRIVER.fullmatch(Path(arguments[0]).name):
         raise ValueError("unsupported compiler driver (expected Clang or GCC)")
+    return arguments[0], arguments
+
+
+def _executable(driver: str, directory: Path) -> Path | None:
+    path = Path(driver)
+    if path.is_absolute():
+        return path if path.is_file() else None
+    if len(path.parts) > 1:
+        candidate = directory / path
+        return candidate.resolve() if candidate.is_file() else None
+    found = shutil.which(driver)
+    return Path(found) if found is not None else None
+
+
+def _toolchain_text(output: str, directory: Path) -> Toolchain | None:
+    """Parse the angle-bracket block of ``clang -E -v`` output."""
+    if _SEARCH_START not in output or _SEARCH_END not in output:
+        return None
+    block = output.split(_SEARCH_START, 1)[1].split(_SEARCH_END, 1)[0]
+    includes, frameworks = [], []
+    for line in block.splitlines():
+        item = line.strip()
+        framework = item.endswith(_FRAMEWORK)
+        if framework:
+            item = item[: -len(_FRAMEWORK)].strip()
+        if not item:
+            continue
+        path = Path(item)
+        if not path.is_absolute():
+            path = directory / path
+        (frameworks if framework else includes).append(str(path.resolve()))
+    return Toolchain(tuple(includes), tuple(frameworks))
+
+
+def _query_toolchain(executable: Path, directory: Path) -> Toolchain | None:
+    """Ask the database's compiler for its default include search paths."""
+    try:
+        run = subprocess.run(
+            [str(executable), "-E", "-v", "-x", "c++", "-"],
+            cwd=directory,
+            input="",
+            capture_output=True,
+            text=True,
+            timeout=20,
+            # The shell's include variables are not the compiler's defaults.
+            env={
+                key: value
+                for key, value in os.environ.items()
+                if key not in _INCLUDE_ENVIRONMENT
+            },
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return _toolchain_text(run.stderr, directory)
+
+
+def _toolchain_paths(driver: str, directory: Path) -> Toolchain:
+    """Return the compiler's own search paths, once per compiler on disk.
+
+    The database names the compiler that built the project; its default paths
+    are the ones its translation units need, and libclang does not know them.
+    """
+    executable = _executable(driver, directory)
+    if executable is None:
+        return Toolchain()
+    try:
+        key = (str(executable), executable.stat().st_mtime_ns)
+    except OSError:
+        return Toolchain()
+    if key not in _TOOLCHAINS:
+        _TOOLCHAINS[key] = _query_toolchain(executable, directory)
+    return _TOOLCHAINS[key] or Toolchain()
+
+
+def _comparable(value: str) -> Path:
+    path = Path(value)
+    return path.resolve() if path.is_absolute() else path
+
+
+def _given_directories(arguments: list[str]) -> set[Path]:
+    """The include directories the entry already names, in either spelling."""
+    found = set()
+    index = 0
+    while index < len(arguments):
+        argument = arguments[index]
+        for option in _DIRECTORY_OPTIONS:
+            if argument == option:
+                if index + 1 < len(arguments):
+                    found.add(_comparable(arguments[index + 1]))
+                index += 1
+                break
+            if argument.startswith(option) and len(argument) > len(option):
+                found.add(_comparable(argument[len(option) :]))
+                break
+        index += 1
+    return found
+
+
+def analysis_arguments(
+    arguments: list[str], resource_dir: Path | None, directory: Path | None = None
+) -> tuple[str, ...]:
+    if any("\0" in arg for arg in arguments):
+        raise ValueError("arguments must be an array of strings")
+    driver, arguments = _driver(arguments)
 
     options = iter(arguments[1:])
     filtered = ["--no-default-config"]
@@ -241,6 +368,20 @@ def analysis_arguments(
             raise ValueError(f"unsupported compiler argument: {arg}")
         else:
             filtered.append(arg)
+    if directory is not None:
+        toolchain = _toolchain_paths(driver, directory)
+        existing = _given_directories(filtered)
+        standard = not any(item in _NO_STANDARD_INCLUDES for item in filtered)
+        for item in toolchain.includes if standard else ():
+            path = _comparable(item)
+            if path not in existing:
+                filtered.extend(("-isystem", item))
+                existing.add(path)
+        for item in toolchain.frameworks:
+            path = _comparable(item)
+            if path not in existing:
+                filtered.extend(("-iframework", item))
+                existing.add(path)
     if resource_dir is not None and not has_resource_dir:
         filtered.insert(0, f"-resource-dir={resource_dir}")
     return arguments[0], *filtered
@@ -269,7 +410,7 @@ def load_commands(
             excluded += 1
             continue
         try:
-            arguments = analysis_arguments(entry.argv(), resource_dir)
+            arguments = analysis_arguments(entry.argv(), resource_dir, entry.directory)
         except (ValueError, OSError, RuntimeError) as error:
             diagnostics.append(
                 {
