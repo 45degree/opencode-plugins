@@ -134,7 +134,7 @@ def msvc_arguments(arguments: list[str], resource_dir: Path | None) -> tuple[str
         "-fms-compatibility-version=19.40",
     ]
     for directory in _include_directories():
-        filtered.extend(("-imsvc", directory))
+        filtered.extend(("-isystem", directory))
     index = 1
     while index < len(arguments):
         argument = arguments[index]

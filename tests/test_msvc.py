@@ -43,7 +43,7 @@ class MsvcArgumentsTest(unittest.TestCase):
         ):
             argv = msvc_arguments(["cl", "/c", "core.cpp"], None)
         self.assertEqual(
-            [argv[index + 1] for index, item in enumerate(argv) if item == "-imsvc"],
+            [argv[index + 1] for index, item in enumerate(argv) if item == "-isystem"],
             ["/msvc", "/sdk"],
         )
 
