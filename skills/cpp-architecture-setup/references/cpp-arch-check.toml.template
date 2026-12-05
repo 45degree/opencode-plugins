@@ -1,7 +1,6 @@
 # cpp-arch-check 配置模板
 # 复制到被检查项目的 .cpp-architecture/ 目录（所有相对路径以本文件所在目录为基准），
 # 按 references/configuration.md 填写。注释掉的块按需解开。
-# 默认只启用一组基础规则，其余先注释，确认 status != 2 后再逐段打开。
 
 version = 1
 compile_commands = "../build/compile_commands.json"

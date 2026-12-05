@@ -1,6 +1,15 @@
 # 配置字段与书概念的对应
 
-相对路径一律以**配置文件所在目录**为基准（即 `.cpp-architecture/`）。配置写错比不检查更糟——它会把"没看到"伪装成"没问题"。
+相对路径以配置文件所在目录 `.cpp-architecture/` 为基准。
+
+## 分阶段启用规则
+
+| 阶段         | 启用规则                                                                                                                               | 配套声明                                                                               |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| A 基础卫生   | `own_header_first`、`include_guards`、`header_isolation`、`source_layout`、`include_layout`                                            | 多头组件填 `own_headers`；按包判定 include 分组需声明 `package`                        |
+| B 实体与边界 | `external_definition_declared`、`cross_component_definition`、`local_redeclaration`、`cross_component_friends`、`component_boundaries` | 按需填 `private_patterns`、`subordinate_to`                                            |
+| C 图与策略   | `component_cycles`、`dependency_graph`、`include_policy`、`directory_layout`、`application`                                            | 包、包组、发布单元及相应层级的 `allow`                                                 |
+| D 专项       | `naming`、`test_drivers`、`protocol_class`、`procedural_interface`、`transitive_include`、`dynamic_global_initialization`              | 按需填 `[conventions]`、`[test_drivers.*]`、`[protocols]`、`[procedural_interfaces.*]` |
 
 ## 配置 ↔ 书概念
 
@@ -17,7 +26,7 @@
 | `[test_drivers.*]`                         | 测试驱动的归属与依赖范围                        |
 | `[protocols]`、`[procedural_interfaces.*]` | 协议类、C 过程接口                              |
 
-## 最小骨架
+## 启用规则的配置示例
 
 ```toml
 version = 1
@@ -54,7 +63,7 @@ header_kinds = { "include/detail.hpp" = "fragment" }
 
 - 每个组件至少一个头或源；一个文件只能归属一个组件；路径不能重复或落在 `exclude_dirs` 里。
 - 单头组件自动把该头作为自身头；**多头组件且启用 `own_header_first` 必须填 `own_headers`**，键值都必须是本组件已登记、未被排除的源/头。
-- `allow` 声明同层直接依赖：组件写同包组件，组内包写同组包，独立包或包组写其他发布单元。字符串授予全部访问；内联表用 `components` / `packages` 收窄，`virtual = true` 只声明图上的边；`allow = []` 表示不允许任何直接依赖，**省略表示未声明策略**（`policy_undeclared`）。
+- `allow` 声明同层直接依赖：组件写同包组件，组内包写同组包，独立包或包组写其他发布单元。字符串授予全部访问；内联表用 `components` / `packages` 收窄，`virtual = true` 只声明图上的边。`allow = []` 明确禁止直接依赖。省略表示未声明策略；组件层可省略，`include_policy` 在跨包或发布单元的包含缺少所需策略时报告 `policy_undeclared`。
 - `.h/.hh/.hpp/.hxx` 默认独立解析；`header_kinds` 可把某个头标成 `fragment`。
 
 ## 聚合层次

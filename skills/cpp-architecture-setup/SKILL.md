@@ -1,10 +1,6 @@
 ---
 name: cpp-architecture-setup
-description: >
-  为 C++ 工程初始化 cpp-arch-check：获取检查器、从编译数据库起草组件/包归属、与用户对齐
-  `allow` 策略、渐进启用规则，在 .cpp-architecture/ 下生成配置并消除诊断直到 setup 通过。
-  触发（需用户手动调用）：初始化 C++ 物理架构检查、生成或修复 cpp-arch-check 配置。
-  不用于：日常运行检查、修业务代码里的架构违规（用 cpp-architecture-check）。
+description: 初始化或修复 C++ 工程的 cpp-arch-check 配置，验证已启用规则的覆盖是否完整。
 disable-model-invocation: true
 metadata:
   opencode/autoinvoke: false
@@ -12,89 +8,63 @@ metadata:
 
 # cpp-architecture-setup
 
-在 `<项目>/.cpp-architecture/` 产出一份**证据完整**的配置，让之后每次运行都不会把"没看到"报成"没问题"。
-
-| 产物                  | 内容                                              | 进 git |
-| --------------------- | ------------------------------------------------- | ------ |
-| `cpp-arch-check.toml` | 检查配置                                          | 是     |
-| `setup-notes.md`      | 归属与 `allow` 的对齐记录（确认了什么、依据哪节） | 是     |
-| `report.json`         | setup 运行报告（诊断来源）                        | 否     |
-| `bin/*.pyz`           | 检查器副本                                        | 否     |
-
-## 1. 获取检查器
-
-| 平台                | release 资产                                      |
-| ------------------- | ------------------------------------------------- |
-| macOS Apple Silicon | `cpp-arch-check-<版本>-macosx_11_0_arm64.pyz`     |
-| Linux x86_64        | `cpp-arch-check-<版本>-manylinux_2_35_x86_64.pyz` |
-| Windows x86_64      | `cpp-arch-check-<版本>-win_amd64.pyz`             |
-
-```sh
-mkdir -p .cpp-architecture/bin
-gh release download preview -R 45degree/skills \
-  --pattern 'cpp-arch-check-*-macosx_11_0_arm64.pyz' --dir .cpp-architecture/bin --clobber
-printf 'bin/\nreport.json\n' > .cpp-architecture/.gitignore
-python3 .cpp-architecture/bin/cpp-arch-check-*.pyz --version
-```
-
-按本机平台替换 `--pattern`；私有仓库要求 `gh` 已登录。后文 `<pyz>` 都指这个文件（Windows 用 `python` 调用）。
-
-## 2. 编译数据库（硬前提）
+## 1. 核对输入
 
 找不到 `compile_commands.json` 就直接报错停止，让用户提供正确导出的文件。
 
-## 3. 起草归属
+从项目根目录运行下文命令。`<pyz>` 填 `.cpp-architecture/bin/` 中检查器的实际路径，Windows 用 `python`。缺少本机版本或有多个副本时，见[下载与选择检查器](references/install.md)。运行 `python3 "<pyz>" --version`，确认能输出版本。
 
-先写只有 `version` / `compile_commands` / `output` 的最小配置，再起草：
+在 `.cpp-architecture/.gitignore` 中补齐 `bin/` 和 `report.json`，保留已有条目。
 
-```sh
-python3 <pyz> --config .cpp-architecture/cpp-arch-check.toml suggest-ownership \
-  --output .cpp-architecture/cpp-arch-check.declared.toml
+## 2. 起草归属
+
+新建 `.cpp-architecture/cpp-arch-check.toml` 时只写三项，把示例中的数据库路径换成实际路径。相对路径以配置文件所在目录为基准。
+
+```toml
+version = 1
+compile_commands = "../build/compile_commands.json"
+output = "report.json"
 ```
 
-草稿里包含 `[components.*]` / `[packages.*]` 的无歧义提议、**Needs review 清单**（要用户决策的文件）、编译数据库统计。`allow` 从不推断，已有归属不覆盖。核对草稿后合并进 `cpp-arch-check.toml`，删除中间文件；草稿路径沿袭编译数据库的写法（可能为绝对路径），合并时统一改写为相对 `.cpp-architecture/` 的 `../...` 形式。
-
-## 4. 与用户对齐（不能跳过）
-
-把草稿整理成清单，逐项向用户确认并记录到 `setup-notes.md`：
-
-1. **组件划分** — 每个组件是否"强内聚单一大类 + utility struct"？按职责切，不按目录切；多个公开类要能说出共置理由（友元、避免环、单一解、"大象身上的跳蚤"）。
-2. **聚合归属** — 组件 → 包 → 包组 → 发布单元；包的 charter 是什么；哪些软件必须一起改（UOR）。
-3. **`allow` 策略** — 每层声明允许的直接依赖（by decree）。工具不会推断，必须逐项问用户；省略会报 `policy_undeclared`。
-
-## 5. 渐进启用
-
-每一阶段跑干净（诊断清零）再进下一阶段：
-
-| 阶段         | 启用                                                                                                                                   | 额外配置                                                                        |
-| ------------ | -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| A 基础卫生   | `own_header_first`、`include_guards`、`header_isolation`、`source_layout`、`include_layout`                                            | 多头组件填 `own_headers`；`include_layout` 判分组需要组件声明 `package`         |
-| B 实体与边界 | `external_definition_declared`、`cross_component_definition`、`local_redeclaration`、`cross_component_friends`、`component_boundaries` | `private_patterns`、`subordinate_to`                                            |
-| C 图与策略   | `component_cycles`、`dependency_graph`、`include_policy`、`directory_layout`、`application`                                            | `[packages.*]` / `[package_groups.*]` / `[release_units.*]` + `allow`           |
-| D 专项       | `naming`、`test_drivers`、`protocol_class`、`procedural_interface`、`transitive_include`、`dynamic_global_initialization`              | `[conventions]`、`[test_drivers.*]`、`[protocols]`、`[procedural_interfaces.*]` |
-
-某条规则对个别组件不适用时，用 `components` 只查相关组件，或 `except_components` 从默认集合里减去；不要为个别特例关掉整条规则。两者不可重叠、不能减到空。
-
-## 6. 消诊断循环（本 skill 的主体）
+修复时沿用现有配置。归属齐全就进入第 3 步；需要起草时，在配置旁选一个尚不存在的草稿文件：
 
 ```sh
-python3 <pyz> --config .cpp-architecture/cpp-arch-check.toml ; echo $?
+python3 "<pyz>" --config .cpp-architecture/cpp-arch-check.toml suggest-ownership --output .cpp-architecture/cpp-arch-check.declared.toml
 ```
 
-每轮三步：
+核对草稿中的编译条目统计、`[components.*]` / `[packages.*]` 提议和每条 `Needs review`。先补齐解析失败条目的编译证据并重新起草，再把归属提议和仍待决定的文件列给用户。
 
-1. 读 `report.json`：全部 `diagnostics` + `checks.*.complete == false` 的规则；
-2. 按 [`references/diagnostics.md`](references/diagnostics.md) 定位原因与处置；归属、`allow`、排除范围这类决定先问用户；
-3. 改配置或补编译数据库，重跑。诊断数必须单调下降；无法解释的新诊断说明处置方向错了。
+## 3. 确认归属与直接依赖
 
-**setup 成功标准**（同时满足）：
+逐项与用户确认下列决定。已有决定可引用 `.cpp-architecture/setup-notes.md`；集中询问新增、变更和待定项。
 
-- `diagnostics` 为空，或只剩 `setup-notes.md` 里显式豁免的条目；
-- 已启用规则的 `checks.*.complete` 全为 `true`；
-- `status` ∈ {`passed`, `violations`} — `violations` 是代码问题，交给 `cpp-architecture-check`，不是 setup 失败。
+1. **组件**：按职责确定每个受管文件的归属，核对主要公开类与配套的 utility struct。多个公开类共置时，写明理由（友元、避免环、单一解或“大象身上的跳蚤”）。范围外的文件逐项注明原因。
+2. **聚合**：每个组件归哪个包？包的职责（charter）是什么？哪些包组成包组，哪些独立发布？必须一起改的软件属于哪个发布单元（UOR）？
+3. **`allow`**：逐层确认组件、组内包、发布单元允许的直接依赖。观察到的 `#include` 只作提问依据。只有用户明确不允许任何直接依赖时才写 `allow = []`。
 
-## 7. 交接
+将决定和依据记入 `setup-notes.md`。每个待定文件都须有归属或已确认的排除理由，各层 `allow` 都须有用户决定。确认完毕再合并：草稿开头已包含原配置，只取已确认的变更。项目内路径写成相对配置目录的形式，如 `../src/core.cpp`。合并后删除本次生成的草稿。
 
-在 `setup-notes.md` 写清：组件/包划分、`allow` 决策、排除范围与理由、当前 `status` 与 findings 数。告诉用户后续运行与修复用 `cpp-architecture-check`。
+## 4. 分阶段验收
 
-配置字段、聚合层次、约定与专项表的完整说明见 [`references/configuration.md`](references/configuration.md)，可复制骨架见 [`references/cpp-arch-check.toml.template`](references/cpp-arch-check.toml.template)。
+初始化时按[阶段规则表](references/configuration.md#分阶段启用规则)从 A 到 D 累加规则。修复时先验收当前已启用的规则。填写专项字段时查[配置模板](references/cpp-arch-check.toml.template)。个别组件不适用时，记录用户确认的组件和理由，用 `components` 或 `except_components` 限定该规则。
+
+每启用一组规则，或修复已有配置后，运行：
+
+```sh
+python3 "<pyz>" --config .cpp-architecture/cpp-arch-check.toml
+```
+
+读取 `output` 指向的本轮报告：
+
+- **没有新报告**：按标准错误修复配置、路径或运行环境，重跑当前阶段。
+- **有诊断或覆盖不全**：按[诊断处置表](references/diagnostics.md)核对每条诊断和未完成的规则。修配置或补编译证据后重跑同一阶段。用 `code` 和位置核实目标诊断是否消失，并查明新增诊断的原因。归属、`allow` 或排除范围有变动时，先回第 3 步确认。
+
+**阶段通过**须同时满足三项：
+
+- `diagnostics` 为空；
+- 截至本阶段应启用的每条规则都出现在 `checks` 中，组件范围与确认记录一致，且 `complete == true`；
+- `status` 为 `passed`（退出码 0）或 `violations`（退出码 1）。
+
+通过后再启用下一阶段。用户决定暂缓的诊断，在 `setup-notes.md` 中记为未通过。
+
+最后一阶段通过后，把本轮 `status` 和 `findings` 数补入记录。`cpp-arch-check.toml` 和 `setup-notes.md` 纳入版本管理；后续评审与代码违规修复交给 `cpp-architecture-check`。
