@@ -1,63 +1,49 @@
 ---
-name: cpp-architecture
+name: cpp-architecture-check
 description: >
-  按 John Lakos《Large-Scale C++, Volume I: Process and Architecture》
-  评审、修复 C++ 工程的物理架构：组件/包/包组边界、依赖层级与循环、头文件包含与隔离、
-  include guard、命名与目录布局、测试驱动、协议类与 C 过程接口。
-  触发：用户要求检查 C++ 代码库架构 / 组件依赖 / 循环依赖 / 头文件卫生 / 物理设计、
-  重构拆包分层、按 Large-Scale C++（Lakos）规范做 code review、修 cpp-arch-check 报告。
-  不用于：纯逻辑设计、代码风格、编译错误排查、性能调优本身。
+  按 John Lakos《Large-Scale C++, Volume I: Process and Architecture》评审 C++ 工程的
+  物理架构：运行 cpp-arch-check，按规则修复违规，并完成工具覆盖之外的设计判断
+  （组件边界、聚合层次、可测试性、依赖形状、接口复用）。
+  触发：要求检查 C++ 代码库架构 / 组件依赖 / 循环依赖 / 头文件卫生 / 物理设计、
+  重构拆包分层后做对比、修 cpp-arch-check 报告。
+  不用于：初始化配置与消除 setup 诊断（用 cpp-architecture-setup）、纯逻辑设计、代码风格、
+  编译错误排查、性能调优本身。
 ---
 
-# cpp-architecture
+# cpp-architecture-check
+
+前置：`.cpp-architecture/cpp-arch-check.toml` 已就绪。没有就先跑 `cpp-architecture-setup`，不要跳过 setup 直接评审。
 
 书的方法体系自下而上五层，评审定位、违规归因、修复叙述都按这个骨架：
 
 1. **基础卫生** — 头源配对、自身头最前、include guard（§1.5、§1.6）
 2. **组件设计** — 强内聚单一大类 + utility struct，私有实现、从属组件（§2.1–2.7）
-3. **聚合归属** — 包 / 包组 / 发布单元、charter、UOR（§2.2.16–2.2.22、§2.13、§3.1、§3.3）
+3. **聚合归属** — 包 / 包组 / 发布单元、charter、UOR（§2.2.16–§2.2.22、§2.13、§3.1、§3.3）
 4. **依赖秩序** — 层与 `allow` 策略、环及九种解法（§1.10、§2.16、§3.5.1）
 5. **复用质量与可测试性** — 接口充分性、protocol class、C 过程接口、insulation、测试驱动（§2.14、§3.2、§3.7、§3.9–3.11）
 
 ## 何时用 / 不用
 
 - 用：新代码入库前的物理架构评审、循环依赖排查、拆包/分层重构前后对比、修复 `cpp-arch-check` 报告。
-- 不用：没有编译数据库、只改单个函数逻辑、只想跑 clang-tidy/格式化。**没有真实编译证据时不要编造结论**。
+- 不用：没有 `.cpp-architecture/` 配置、只改单个函数逻辑、只想跑 clang-tidy/格式化。**没有真实编译证据时不要编造结论**。
 
 ## 文件
 
 | 路径 | 何时读 |
 | --- | --- |
-| [`references/config-setup.md`](references/config-setup.md) | 第 2 步：为目标工程生成 TOML |
-| [`references/cpp-arch-check.toml.template`](references/cpp-arch-check.toml.template) | 可复制的配置骨架 |
-| [`references/findings.md`](references/findings.md) | 第 4 步：按 `rule` 查原因、修法、书章节、diagnostics |
-| [`references/manual-review.md`](references/manual-review.md) | 第 5 步：设计判断项的完整判据与九种 levelization 手法 |
-| `scripts/*.pyz` | 第 3 步：按文件名里的平台标签选本机的一个运行 |
+| [`references/findings.md`](references/findings.md) | 第 3 步：按 `rule` 查原因、修法、书章节、diagnostics |
+| [`references/design-review.md`](references/design-review.md) | 第 4 步：设计判断项的完整判据与九种 levelization 手法 |
 
 ## 工作流
 
-### 1. 拿到编译数据库
-
-CMake：`cmake -S . -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON`；Make：`bear -- make -j`。
-条目必须覆盖所有受管源文件、`directory`/`-I` 正确、不依赖 PCH / C++ modules / 响应文件 / 编译器插件。
-不要手写伪造 `compile_commands.json`。
-
-### 2. 生成配置
-
-把配置放在项目根（相对路径以配置文件所在目录为基准）。按 [`config-setup.md`](references/config-setup.md)：
-先用 `suggest-ownership` 起草归属（只补无歧义项），再核对组件职责与 `allow`，然后**渐进启用规则**（基础卫生 → 实体边界 → 图与策略 → 专项）。
+### 1. 运行并读报告
 
 ```sh
-python3 <pyz> --config cpp-arch-check.toml suggest-ownership --output cpp-arch-check.draft.toml
+python3 .cpp-architecture/bin/cpp-arch-check-*.pyz \
+  --config .cpp-architecture/cpp-arch-check.toml ; echo $?
 ```
 
-### 3. 运行并读报告
-
-```sh
-python3 <pyz> --config cpp-arch-check.toml ; echo $?
-```
-
-`<pyz>` = `scripts/` 下按文件名平台标签（`macosx`/`manylinux`/`win_amd64`）选中的那个；Windows 用 `python` 代替 `python3` 调用。
+Windows 用 `python` 调用；pyz 缺失时回 `cpp-architecture-setup` 第 1 步下载。
 
 | 码 | status | 含义 |
 | --- | --- | --- |
@@ -66,10 +52,10 @@ python3 <pyz> --config cpp-arch-check.toml ; echo $?
 | 2 | `incomplete` / `error` | 覆盖不完整（或配置错/运行失败），即便零 findings 也不算通过 |
 
 报告里按顺序看：`status` → `diagnostics` → `checks.<rule>.complete` → `findings` → `hints`。
-**`complete == false` 或 diagnostics 非空时，"零 findings" 不是合规**，先把证据补全（`analysis_failed`、`header_not_observed`、`policy_undeclared` 等在 `findings.md` 有处置表）。
-每条 finding 的 `evidence.compile_entries` 是编译数据库 0 基下标，修之前先回到那条命令确认。
+**`complete == false` 或 diagnostics 非空时，"零 findings" 不是合规**——回到 `cpp-architecture-setup` 消诊断，不要在 check 里改配置了事。
+每条 finding 的 `evidence[*].compile_entries` 是编译数据库 0 基下标（`evidence` 是数组），修之前先回到那条命令确认。
 
-### 4. 修脚本查出的错
+### 2. 修脚本查出的错
 
 按 finding 的 `rule` 字段查 [`references/findings.md`](references/findings.md)（原因 + 修法 + 书章节），不要凭 `message` 猜。规则分组：
 
@@ -83,9 +69,9 @@ python3 <pyz> --config cpp-arch-check.toml ; echo $?
 `transitive_include` / `dynamic_global_initialization` 是**有限检查**，`hints.*`（`unnecessary_includes`、`header_coupling`、`multiple_public_classes`、`interface_differences`、`test_resources`、`reachability`）不改变退出码，都要连同 diagnostics 读。
 修完重跑：确认违规下降、`complete` 变 true、未新增 diagnostics。
 
-### 5. 设计判断（工具覆盖之外）
+### 3. 设计判断（工具覆盖之外）
 
-以下每一项都要给出**结论 + 理由 + 书章节**，不能以"工具通过"结案。完整判据见 [`manual-review.md`](references/manual-review.md)。
+以下每一项都要给出**结论 + 理由 + 书章节**，不能以"工具通过"结案。完整判据见 [`references/design-review.md`](references/design-review.md)。
 
 **A. 组件边界与职责** — 组件是否只有一个主要公开类 / 一个 `utility struct`？多个公开类是否满足 §3.3.1 四条共置理由之一（友元、避免环、单一解、"大象身上的跳蚤"）？"因为它小"不算理由。原始功能留在值类型组件，非原始功能（额外类型、业务规则、重量级依赖）升级到 `*Util`（§3.2.7、§3.5.2）。私有细节是做成组件私有类（§2.7.3）、从属组件（§2.7.5），还是公开复用？有没有用私有头 / 跨组件 `friend` / `protected` 偷渡实现（§2.6、§2.14.3）？
 
@@ -99,7 +85,7 @@ python3 <pyz> --config cpp-arch-check.toml ; echo $?
 
 **F. 明确不在工具覆盖内** — 链接期符号、对象文件与静态库依赖、链接期环与 ODR（§1.2、§1.8、§3.4）；CCD/NCCD（§3.7.4.1）；编译数据库之外的源文件与条件编译分支；实际构建与测试。这些要单独安排验证。
 
-评审输出至少包含：工具结论（status / findings 数 / `checks.*.complete` / diagnostics 数）、A–F 每项结论、不在覆盖内且需另验的项目。模板见 `manual-review.md` 末尾。
+评审输出至少包含：工具结论（status / findings 数 / `checks.*.complete` / diagnostics 数）、A–F 每项结论、不在覆盖内且需另验的项目。模板见 `design-review.md` 末尾。
 
 ## 反模式
 

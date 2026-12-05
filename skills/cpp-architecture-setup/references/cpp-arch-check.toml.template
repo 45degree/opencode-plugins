@@ -1,17 +1,17 @@
 # cpp-arch-check 配置模板
-# 复制到「被检查项目的根目录」（所有相对路径以本文件所在目录为基准），
-# 按 references/config-setup.md 的步骤逐段填写。注释掉的块按需解开。
-# 注意：本模板默认只启用一组基础规则，其余规则先注释，确认 status != 2 后再逐段打开。
+# 复制到被检查项目的 .cpp-architecture/ 目录（所有相对路径以本文件所在目录为基准），
+# 按 references/configuration.md 填写。注释掉的块按需解开。
+# 默认只启用一组基础规则，其余先注释，确认 status != 2 后再逐段打开。
 
 version = 1
-compile_commands = "build/compile_commands.json"
-output = "build/reports/cpp-arch-check.json"
+compile_commands = "../build/compile_commands.json"
+output = "report.json"
 
 # 不参与规则判断的目录（编译仍可能需要读它们）。
 exclude_dirs = [
-    "vendor",
-    "third_party",
-    "build/generated",
+    "../vendor",
+    "../third_party",
+    "../build/generated",
 ]
 
 # ---------------------------------------------------------------------------
@@ -24,19 +24,19 @@ exclude_dirs = [
 
 [components.pkg_core]
 package = "pkg"
-headers = ["include/pkg_core.hpp"]
-sources = ["src/pkg_core.cpp"]
+headers = ["../include/pkg_core.hpp"]
+sources = ["../src/pkg_core.cpp"]
 # 多头组件且启用 own_header_first 时必填：
-# own_headers = { "src/pkg_core.cpp" = "include/pkg_core.hpp" }
+# own_headers = { "../src/pkg_core.cpp" = "../include/pkg_core.hpp" }
 # private_patterns = ["*_Imp", "detail_*"]
 # subordinate_to = "pkg_parent"
 # allow = ["pkg_util", { unit = "pkg_io", components = ["pkg_io_reader"] }]
-# header_kinds = { "include/pkg_core_detail.hpp" = "fragment" }
+# header_kinds = { "../include/pkg_core_detail.hpp" = "fragment" }
 
 [components.pkg_util]
 package = "pkg"
-headers = ["include/pkg_util.hpp"]
-sources = ["src/pkg_util.cpp"]
+headers = ["../include/pkg_util.hpp"]
+sources = ["../src/pkg_util.cpp"]
 
 # ---------------------------------------------------------------------------
 # 2. 聚合层次（dependency_graph / include_policy / directory_layout / application 需要）
@@ -149,7 +149,7 @@ enabled = true
 #
 # [test_drivers.pkg_core_t]
 # component = "pkg_core"
-# sources = ["src/pkg_core.t.cpp"]
+# sources = ["../src/pkg_core.t.cpp"]
 
 # ---------------------------------------------------------------------------
 # 6. 可选提示：不影响退出码与覆盖

@@ -1,6 +1,6 @@
 # 报错归因与修复参考
 
-`cpp-arch-check` 的每条 finding 带 `rule`、`sections`（书章节）、`location`、`message`、`evidence`（含 `compile_entries`，是编译数据库数组 0 基下标）。**先按 `rule` 查下表，再按 `sections` 翻书**；不要只看 `message` 就改代码。
+`cpp-arch-check` 的每条 finding 带 `rule`、`sections`（书章节）、`location`、`message`、`evidence`（数组；每项的 `compile_entries` 是编译数据库数组 0 基下标）。**先按 `rule` 查下表，再按 `sections` 翻书**；不要只看 `message` 就改代码。
 
 修复优先级：先让 `status != 2`（`incomplete` / `error`）、消掉 `diagnostics`、把 `checks.<rule>.complete` 变成 `true`，再处理 `findings`。覆盖不全时的"零 findings"不是合规。
 
@@ -58,7 +58,7 @@
 
 ## 图、策略与命名
 
-**`component_cycles` §2.2.24 / §2.6** — 原因：两个组件若编译、链接或测试任一方都必然需要对方，就没有可独立验证的顺序，破坏层次可测试性（§2.14.3）。**别把 `#include` 从 `.h` 挪到 `.cpp` 假装解环**——耦合从编译期变成链接期，物理依赖仍在（§2.6 图 2-46）。修：按 §3.5 选 levelization 手法，最常用的是 escalation：把互相转换/创建的功能上提到第三个 `*Util` 组件，让两边都独立（§2.6 图 2-48、§3.5.2）；也可以是 demotion、opaque pointer、callback、factoring 等。详见 [`manual-review.md`](manual-review.md) 第 4 节。
+**`component_cycles` §2.2.24 / §2.6** — 原因：两个组件若编译、链接或测试任一方都必然需要对方，就没有可独立验证的顺序，破坏层次可测试性（§2.14.3）。**别把 `#include` 从 `.h` 挪到 `.cpp` 假装解环**——耦合从编译期变成链接期，物理依赖仍在（§2.6 图 2-46）。修：按 §3.5 选 levelization 手法，最常用的是 escalation：把互相转换/创建的功能上提到第三个 `*Util` 组件，让两边都独立（§2.6 图 2-48、§3.5.2）；也可以是 demotion、opaque pointer、callback、factoring 等。详见 [`design-review.md`](design-review.md) 第 4 节。
 
 **`dependency_graph` §1.10 / §2.2.24 / §2.8 / §2.9 / §2.16** — 分别输出"允许依赖图"（声明边来自 TOML）与"实际包含图"（边可追溯到包含位置），检查包/发布单元层面的聚合环并计算层号。修：声明边成环 → 改 `allow` 声明；实际边成环 → 改代码里的包含方向。层号异常说明某些组件处在过深的层次，按 §1.10 / §3.7 复核。注意 `checks.<rule>.components` 只限定锚点，环检查仍看完整图。
 
@@ -118,4 +118,4 @@
 1. 每条 finding 都带 `evidence` 和 `compile_entries`，先回到那一条编译命令确认，再改代码。
 2. 不为"让检查变绿"而删规则、把文件塞进 `exclude_dirs`、或把归属乱改；范围变化必须写进评审结论。
 3. `transitive_include`、`dynamic_global_initialization`、`hints.*` 的缺口/提示要连同 `diagnostics` 一起读。
-4. 修完后重跑，确认 `status` 下降、`checks.<rule>.complete == true`、且没有新增 diagnostics；规则含义之外的设计取舍转 [`manual-review.md`](manual-review.md)。
+4. 修完后重跑，确认 `status` 下降、`checks.<rule>.complete == true`、且没有新增 diagnostics；规则含义之外的设计取舍转 [`design-review.md`](design-review.md)。
