@@ -54,9 +54,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # pixi tasks run from the project root; python -m keeps this directory.
+          pixi run dev-install
           cd examples/msvc-smoke
           pixi run python gen_compile_db.py
-          pixi run cpp-arch-check --config cpp-arch-check.toml
+          pixi run python -m cpp_arch_check.cli --config cpp-arch-check.toml
           pixi run python -c "import json; r = json.load(open('build/report.json')); assert r['status'] == 'passed', r; assert all(v['complete'] for v in r['checks'].values()); print('MSVC smoke', r['status'])"
 
       # The runner image has no uv. The action has no major version tag.
