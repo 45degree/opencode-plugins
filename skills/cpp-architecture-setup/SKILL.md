@@ -49,7 +49,7 @@ python3 .cpp-architecture/bin/cpp-arch-check-*.pyz --version
 | Make / 自定义 | `bear -- make -j`                                        |
 | ninja         | `ninja -t compdb > compile_commands.json`                |
 
-条目要覆盖**所有受管源文件**，`directory`/`-I` 正确，且不依赖 PCH、C++ modules、响应文件、编译器插件（工具不支持）。不要手写伪造条目——伪条目只会产出 `analysis_failed` / `clang_diagnostic`。
+条目要覆盖**所有受管源文件**，`directory`/`-I` 正确，且不依赖 PCH、C++ modules、响应文件、编译器插件（工具不支持）。工具会自动向编译数据库里的编译器查询默认 include 路径（系统头），不需要设置 `CPLUS_INCLUDE_PATH` / `CPATH`。不要手写伪造条目——伪条目只会产出 `analysis_failed` / `clang_diagnostic`。
 
 ## 3. 起草归属
 
@@ -80,6 +80,8 @@ python3 <pyz> --config .cpp-architecture/cpp-arch-check.toml suggest-ownership \
 | B 实体与边界 | `external_definition_declared`、`cross_component_definition`、`local_redeclaration`、`cross_component_friends`、`component_boundaries` | `private_patterns`、`subordinate_to`                                            |
 | C 图与策略   | `component_cycles`、`dependency_graph`、`include_policy`、`directory_layout`、`application`                                            | `[packages.*]` / `[package_groups.*]` / `[release_units.*]` + `allow`           |
 | D 专项       | `naming`、`test_drivers`、`protocol_class`、`procedural_interface`、`transitive_include`、`dynamic_global_initialization`              | `[conventions]`、`[test_drivers.*]`、`[protocols]`、`[procedural_interfaces.*]` |
+
+某条规则对个别组件不适用时，用 `components` 只查相关组件，或 `except_components` 从默认集合里减去；不要为个别特例关掉整条规则。两者不可重叠、不能减到空。
 
 ## 6. 消诊断循环（本 skill 的主体）
 

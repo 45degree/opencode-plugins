@@ -60,7 +60,7 @@
 
 **`component_cycles`** — 原因：两个组件若编译、链接或测试任一方都必然需要对方，就没有可独立验证的顺序，破坏层次可测试性。**别把 `#include` 从 `.h` 挪到 `.cpp` 假装解环**——耦合从编译期变成链接期，物理依赖仍在。修：选 levelization 手法，最常用的是 escalation：把互相转换/创建的功能上提到第三个 `*Util` 组件，让两边都独立；也可以是 demotion、opaque pointer、callback、factoring 等。详见 [`design-review.md`](design-review.md) 第 4 节。
 
-**`dependency_graph`** — 分别输出"允许依赖图"（声明边来自 TOML）与"实际包含图"（边可追溯到包含位置），检查包/发布单元层面的聚合环并计算层号。修：声明边成环 → 改 `allow` 声明；实际边成环 → 改代码里的包含方向。层号异常说明某些组件处在过深的层次，按依赖形状一节复核。注意 `checks.<rule>.components` 只限定锚点，环检查仍看完整图。
+**`dependency_graph`** — 分别输出"允许依赖图"（声明边来自 TOML）与"实际包含图"（边可追溯到包含位置），检查包/发布单元层面的聚合环并计算层号。修：声明边成环 → 改 `allow` 声明；实际边成环 → 改代码里的包含方向。层号异常说明某些组件处在过深的层次，按依赖形状一节复核。注意 `checks.<rule>.components` / `except_components` 只限定该规则报告哪些组件，环检查仍看完整图。
 
 **`include_policy`** — 实际包含跨过了配置未授权或显式禁止的边界。报告区分"策略未声明"（`policy_undeclared`）与"显式禁止"。修：若依赖合理，在 `[components.*]` / `[packages.*]` / `[package_groups.*]` 补 `allow`——普通字符串授予整单元，内联表用 `components` / `packages` 收窄，`virtual = true` 只声明图上的边不授权；若依赖不合理，改代码或拆组件。**省略 `allow` 不等于"允许全部"**，`allow = []` 才是"不允许任何直接依赖"。
 

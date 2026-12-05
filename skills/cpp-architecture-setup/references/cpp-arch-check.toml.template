@@ -58,6 +58,8 @@ sources = ["../src/pkg_util.cpp"]
 
 [checks.own_header_first]
 enabled = true
+# components = ["pkg_core"]              # 只查这些组件
+# except_components = ["pkg_legacy"]     # 或从默认全部组件里减去（两者不可重叠）
 
 [checks.include_guards]
 enabled = true

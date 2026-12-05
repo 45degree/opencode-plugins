@@ -36,7 +36,7 @@ enabled = true
 - `version` 必须为 `1`；`compile_commands`、`output` 必填，不能与配置自身或任何受管输入相同。
 - `exclude_dirs` 下的文件不参与规则判断，但 Clang 若编译需要仍会读取。
 - `[checks.X]` 出现即启用（`enabled = true` 是默认）；至少一条规则、至少一个组件。
-- 单条规则可用 `components = ["core", "util"]` 限定范围；环检查仍看完整组件图。
+- 选择范围：`components = ["core", "util"]` 只查列出的组件；`except_components = ["vendor"]` 从默认的全部组件里减去。两者不能重叠（`must not overlap`），都必须引用已声明的组件（`must select known components`），减到空同样报错（`selects no component`）。`[hints.*]` 也接受这两个键。范围只决定该规则报告哪些组件，环检查仍看完整组件图。
 
 ## 组件表字段
 
@@ -104,3 +104,4 @@ enabled = true
 3. 把生成代码、第三方库登记成受管组件 → 命名/布局规则大规模误报；应 `exclude_dirs` 或标成 `third_party` / `legacy`。
 4. 为了让检查通过而关规则或把文件排除 → 报告"干净"但没检查任何东西；缩小范围要写进 `setup-notes.md`。
 5. 只看 `findings` 不看 `checks.*.complete` 与 `diagnostics` → 把覆盖缺口当成通过。
+6. 旧版 pyz 不认识 `except_components`（报未知键）→ 先更新 release 的 pyz；同时确认该构建支持编译器默认 include 路径探测。
