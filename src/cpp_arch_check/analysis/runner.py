@@ -44,7 +44,9 @@ def run(config: Config, report: dict) -> int:
 
     analyzer = Analyzer()
     report["clang_version"] = analyzer.version
-    commands, invalid, excluded = load_commands(config, analyzer.resource_dir)
+    commands, invalid, excluded = load_commands(
+        config, analyzer.resource_dir, analyzer.target
+    )
     diagnostics = report["diagnostics"]
     diagnostics.extend(invalid)
     counts = report["translation_units"]

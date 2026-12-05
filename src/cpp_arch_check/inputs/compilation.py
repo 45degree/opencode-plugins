@@ -6,11 +6,14 @@ import re
 import shlex
 
 from .config import Config, OutputConflict, resolve_path
-from .toolchain import toolchain_paths
+from .msvc import msvc_arguments
+from .toolchain import same_target, toolchain_paths
 
 
 _DRIVER = re.compile(
-    r"(?:[\w.+-]+-)?(?:clang\+\+|clang|g\+\+|gcc|c\+\+|cc)(?:-[\d.]+)?"
+    r"(?:[\w.+-]+-)?(?:clang-cl|clang\+\+|clang|g\+\+|gcc|c\+\+|cc|cl)"
+    r"(?:-[\d.]+)?(?:\.exe)?",
+    re.IGNORECASE,
 )
 _WRAPPERS = {"ccache", "sccache"}
 _DIRECTORY_OPTIONS = ("-I", "-isystem", "-iquote", "-idirafter", "-iframework", "-F")
@@ -213,8 +216,12 @@ def _driver(arguments: list[str]) -> tuple[str, list[str]]:
     if arguments and Path(arguments[0]).name in _WRAPPERS:
         arguments = arguments[1:]
     if not arguments or not _DRIVER.fullmatch(Path(arguments[0]).name):
-        raise ValueError("unsupported compiler driver (expected Clang or GCC)")
+        raise ValueError("unsupported compiler driver (expected Clang, GCC or MSVC)")
     return arguments[0], arguments
+
+
+def _msvc(driver: str) -> bool:
+    return Path(driver).stem.lower() in {"cl", "clang-cl"}
 
 
 def _comparable(value: str, directory: Path) -> Path:
@@ -242,11 +249,16 @@ def _given_directories(arguments: list[str], directory: Path) -> set[Path]:
 
 
 def analysis_arguments(
-    arguments: list[str], resource_dir: Path | None, directory: Path | None = None
+    arguments: list[str],
+    resource_dir: Path | None,
+    directory: Path | None = None,
+    default_target: str | None = None,
 ) -> tuple[str, ...]:
     if any("\0" in arg for arg in arguments):
         raise ValueError("arguments must be an array of strings")
     driver, arguments = _driver(arguments)
+    if _msvc(driver):
+        return msvc_arguments(arguments, resource_dir)
 
     options = iter(arguments[1:])
     filtered = ["--no-default-config"]
@@ -276,6 +288,16 @@ def analysis_arguments(
             filtered.append(arg)
     if directory is not None:
         toolchain = toolchain_paths(driver, directory)
+        if (
+            toolchain.triple is not None
+            and not same_target(toolchain.triple, default_target)
+            and not any(
+                item in {"-target", "--target"}
+                or item.startswith(("--target=", "-target="))
+                for item in filtered
+            )
+        ):
+            filtered[1:1] = ["-target", toolchain.triple]
         existing = _given_directories(filtered, directory)
         standard = not any(item in _NO_STANDARD_INCLUDES for item in filtered)
         includes = toolchain.includes if standard else ()
@@ -296,7 +318,7 @@ def analysis_arguments(
 
 
 def load_commands(
-    config: Config, resource_dir: Path | None
+    config: Config, resource_dir: Path | None, default_target: str | None = None
 ) -> tuple[list[Command], list[dict], int]:
     """Return the distinct commands, entry errors and the excluded entry count."""
     commands = {}
@@ -318,7 +340,9 @@ def load_commands(
             excluded += 1
             continue
         try:
-            arguments = analysis_arguments(entry.argv(), resource_dir, entry.directory)
+            arguments = analysis_arguments(
+                entry.argv(), resource_dir, entry.directory, default_target
+            )
         except (ValueError, OSError, RuntimeError) as error:
             diagnostics.append(
                 {

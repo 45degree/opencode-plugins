@@ -11,6 +11,10 @@ import test_cli
 
 
 FAKE = """#!/bin/sh
+if [ "$1" = "-dumpmachine" ]; then
+  echo x86_64-w64-mingw32
+  exit 0
+fi
 if [ "$1" = "-E" ]; then
   echo query >> "$PWD/queries.log"
   {
@@ -127,6 +131,9 @@ class ToolchainPathsTest(unittest.TestCase):
         self.assertNotIn("-isystem", argv)
         self.assertIn("-iframework", argv)
         self.assertIn(str(self.root / "frameworks"), argv)
+        self.assertEqual(
+            argv[argv.index("-target") + 1], "x86_64-w64-mingw32"
+        )
 
     def test_nostdinc_suppresses_the_search_paths(self):
         from cpp_arch_check.inputs.compilation import analysis_arguments
@@ -188,15 +195,21 @@ class ToolchainPathsTest(unittest.TestCase):
             draft,
         )
 
-    def test_gcc_drivers_are_not_probed(self):
+    def test_gcc_drivers_report_their_own_target(self):
         self.compiler()
         self.write("bin/my-g++", FAKE)
         (self.root / "bin/my-g++").chmod(0o755)
-        command = self.command("-Ivendor")
+        command = self.command()
         command["arguments"][0] = str(self.root / "bin/my-g++")
         draft = self.draft([command])
-        self.assertFalse((self.root / "queries.log").exists())
-        self.assertIn("[components.third]", draft)
+        # MinGW's libstdc++ must be parsed as MinGW, so the driver's target is
+        # applied even when libclang itself targets MSVC.
+        self.assertIn(
+            "# Ownership scope: 0 generated files, 0 test files,"
+            " 1 system headers excluded.\n",
+            draft,
+        )
+        self.assertNotIn("[components.third]", draft)
 
     def test_the_search_paths_are_read_once_per_compiler(self):
         self.compiler()

@@ -1,0 +1,9 @@
+version = 1
+compile_commands = "build/compile_commands.json"
+output = "build/report.json"
+
+[checks.dependency_graph]
+
+[components.core]
+headers = ["include/core.h"]
+sources = ["core.cpp"]

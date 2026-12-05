@@ -338,7 +338,10 @@ def collect(tasks, jobs: int = 1, cache=None) -> DraftFacts:
             analyzer = _analyzer()
         try:
             argv = analysis_arguments(
-                list(arguments), analyzer.resource_dir, Path(directory)
+                list(arguments),
+                analyzer.resource_dir,
+                Path(directory),
+                analyzer.target,
             )
         except Exception as error:  # the same failures the parser would report
             failures.append(_failed(index, source, error))

@@ -1295,7 +1295,7 @@ sources = ["app/main.cpp"]
         )
         self.assertIn(
             "near/a.cpp: analysis_failed - could not parse the translation unit:"
-            " ValueError: unsupported compiler driver (expected Clang or GCC)",
+            " ValueError: unsupported compiler driver (expected Clang, GCC or MSVC)",
             run.stdout,
         )
 

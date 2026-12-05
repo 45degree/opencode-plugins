@@ -43,6 +43,22 @@ jobs:
       - name: Build the pyz
         run: pixi run pyz
 
+      # The same suite runs on MinGW (the runner's c++). MSVC needs its own
+      # environment: cl on PATH and INCLUDE naming the MSVC and SDK headers.
+      - name: Prepare the MSVC developer environment
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Check an MSVC project
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd examples/msvc-smoke
+          pixi run python gen_compile_db.py
+          pixi run cpp-arch-check --config cpp-arch-check.toml
+          pixi run python -c "import json; r = json.load(open('build/report.json')); assert r['status'] == 'passed', r; assert all(v['complete'] for v in r['checks'].values()); print('MSVC smoke', r['status'])"
+
       # The runner image has no uv. The action has no major version tag.
       - uses: astral-sh/setup-uv@v10.4.2
 

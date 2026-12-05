@@ -220,6 +220,17 @@ class Analyzer:
         ]
         self.parse.restype = c_int
 
+        self.target_info = library.clang_getTranslationUnitTargetInfo
+        self.target_info.argtypes = [cindex.TranslationUnit]
+        self.target_info.restype = c_void_p
+        self.target_triple = library.clang_TargetInfo_getTriple
+        self.target_triple.argtypes = [c_void_p]
+        self.target_triple.restype = cindex._CXString
+        self.target_dispose = library.clang_TargetInfo_dispose
+        self.target_dispose.argtypes = [c_void_p]
+        self.target_dispose.restype = None
+        self._target = None
+
         self.var_initializer = library.clang_Cursor_getVarDeclInitializer
         self.var_initializer.argtypes = [cindex.Cursor]
         self.var_initializer.restype = cindex.Cursor
@@ -256,6 +267,25 @@ class Analyzer:
                             break
                     if self.resource_dir is not None:
                         break
+
+    @property
+    def target(self) -> str | None:
+        """The target triple libclang uses when no ``-target`` is given."""
+        if self._target is None:
+            try:
+                unit = self.index.parse(
+                    "empty.cpp",
+                    args=["-x", "c++"],
+                    unsaved_files=[("empty.cpp", "")],
+                )
+                info = self.target_info(unit)
+                if info:
+                    triple = cindex._CXString.from_result(self.target_triple(info))
+                    self._target = triple or ""
+                    self.target_dispose(info)
+            except Exception:  # libclang raises plain exceptions
+                self._target = ""
+        return self._target or None
 
     def translation_unit(
         self,
