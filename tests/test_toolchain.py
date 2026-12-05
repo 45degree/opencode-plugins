@@ -211,6 +211,18 @@ class ToolchainPathsTest(unittest.TestCase):
         )
         self.assertNotIn("[components.third]", draft)
 
+    def test_same_target_normalizes_architectures_and_operating_systems(self):
+        from cpp_arch_check.inputs.toolchain import same_target
+
+        self.assertTrue(same_target("arm64-apple-macosx27.2.0", "aarch64-apple-darwin24.0.0"))
+        self.assertTrue(same_target("x86_64-linux-gnu", "x86_64-unknown-linux-gnu"))
+        self.assertFalse(
+            same_target("x86_64-w64-mingw32", "x86_64-pc-windows-msvc")
+        )
+        self.assertFalse(
+            same_target("aarch64-linux-android", "aarch64-unknown-linux-gnu")
+        )
+
     def test_the_search_paths_are_read_once_per_compiler(self):
         self.compiler()
         self.write("second.cpp", "#include <third.h>\n")

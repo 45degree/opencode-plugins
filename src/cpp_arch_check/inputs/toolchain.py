@@ -36,11 +36,19 @@ _OPERATING_SYSTEMS = {
     "darwin": "darwin",
     "macosx": "darwin",
     "macos": "darwin",
+    "android": "android",
     "linux": "linux",
     "freebsd": "freebsd",
-    "android": "android",
     "emscripten": "emscripten",
     "wasi": "wasi",
+}
+_ARCHITECTURES = {
+    "arm64": "aarch64",
+    "amd64": "x86_64",
+    "i386": "x86",
+    "i486": "x86",
+    "i586": "x86",
+    "i686": "x86",
 }
 
 
@@ -58,6 +66,7 @@ def same_target(first: str | None, second: str | None) -> bool:
 def _target_parts(triple: str) -> tuple[str, str, str]:
     lowered = triple.lower()
     architecture = lowered.split("-")[0]
+    architecture = _ARCHITECTURES.get(architecture, architecture)
     operating_system = next(
         (
             _OPERATING_SYSTEMS[name]

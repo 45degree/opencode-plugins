@@ -10,61 +10,34 @@ _IGNORED = {
     "/analyze",
     "/await",
     "/bigobj",
-    "/eha",
-    "/ehr",
-    "/ehs",
-    "/ehsc",
     "/fc",
     "/fs",
-    "/gd",
-    "/gf",
-    "/gl",
-    "/gm",
-    "/gr",
-    "/gs",
-    "/gs",
-    "/gx",
-    "/gz",
-    "/gy",
     "/hotpatch",
     "/j",
     "/kernel",
     "/ltcg",
     "/nologo",
-    "/o1",
-    "/o2",
-    "/ob",
-    "/od",
-    "/og",
-    "/oi",
-    "/openmp",
-    "/os",
-    "/ot",
-    "/ox",
-    "/oy",
     "/permissive-",
-    "/rtc1",
     "/sdl",
     "/showincludes",
     "/validate-charset",
     "/z7",
     "/zi",
-    "/zi",
 }
+# Families of ignored options: warnings, optimisation, calling conventions.
+_IGNORED_PREFIXES = ("/w", "/o", "/eh", "/g", "/mp", "/rtc")
 # Options whose value may follow a colon and is only used for warnings or ABI
 # details libclang infers from the target.
 _DROPPED_PREFIXES = (
     "/guard:",
-    "/fp:",
     "/diagnostics:",
     "/constexpr:",
-    "/external:",
     "/zc:",
+    "/external:w",
 )
 _UNSUPPORTED_PREFIXES = (
     "/yu",
     "/yc",
-    "/fp",
     "/reference",
     "/headerunit",
     "/ifcoutput",
@@ -79,6 +52,8 @@ _ARCH = {
     "arm64ec": "aarch64",
 }
 _STANDARDS = {
+    "c11": "c11",
+    "c17": "c17",
     "c++14": "c++14",
     "c++17": "c++17",
     "c++20": "c++20",
@@ -133,8 +108,6 @@ def msvc_arguments(arguments: list[str], resource_dir: Path | None) -> tuple[str
         "-fms-extensions",
         "-fms-compatibility-version=19.40",
     ]
-    for directory in _include_directories():
-        filtered.extend(("-isystem", directory))
     index = 1
     while index < len(arguments):
         argument = arguments[index]
@@ -147,23 +120,60 @@ def msvc_arguments(arguments: list[str], resource_dir: Path | None) -> tuple[str
             filtered.append(argument)
             index += 1
             continue
-        if lowered in _IGNORED or lowered.startswith(("/W", "/wd", "/we", "/wo")):
+        # RTTI comes before the /g calling-convention family.
+        if lowered == "/gr":
+            filtered.append("-frtti")
+            index += 1
+            continue
+        if lowered == "/gr-":
+            filtered.append("-fno-rtti")
+            index += 1
+            continue
+        if lowered.startswith("/external:i"):
+            value, index = _value(arguments, index, 11)
+            filtered.extend(("-isystem", value))
+            continue
+        if lowered.startswith("/fp:"):
+            index += 1
+            continue
+        if lowered.startswith("/fp"):
+            raise ValueError(f"unsupported compiler argument: {argument}")
+        if lowered.startswith(_DROPPED_PREFIXES):
             index += 1
             continue
         if lowered.startswith(_UNSUPPORTED_PREFIXES):
             raise ValueError(f"unsupported compiler argument: {argument}")
-        if lowered.startswith(_DROPPED_PREFIXES):
+        if lowered.startswith("/std:"):
+            standard = _STANDARDS.get(lowered.partition(":")[2])
+            if standard is None:
+                raise ValueError(f"unsupported compiler argument: {argument}")
+            filtered.append(f"-std={standard}")
+            index += 1
+            continue
+        if lowered.startswith("/arch:"):
+            value = lowered.partition(":")[2]
+            if value not in _ARCHITECTURES:
+                raise ValueError(f"unsupported compiler argument: {argument}")
+            filtered.extend(_ARCHITECTURES[value])
             index += 1
             continue
         if lowered in {"/utf-8", "/utf8"}:
             filtered.extend(("-finput-charset=UTF-8", "-fexec-charset=UTF-8"))
             index += 1
             continue
+        if lowered.startswith("/source-charset:"):
+            filtered.append(f"-finput-charset={argument.partition(':')[2]}")
+            index += 1
+            continue
+        if lowered.startswith("/execution-charset:"):
+            filtered.append(f"-fexec-charset={argument.partition(':')[2]}")
+            index += 1
+            continue
         if lowered.startswith("/i"):
             value, index = _value(arguments, index, 2)
             filtered.append(f"-I{value}")
             continue
-        if lowered.startswith("/d") and not lowered.startswith("/diagnostics"):
+        if lowered.startswith("/d"):
             value, index = _value(arguments, index, 2)
             filtered.append(f"-D{value}")
             continue
@@ -183,34 +193,8 @@ def msvc_arguments(arguments: list[str], resource_dir: Path | None) -> tuple[str
             index += 1
             continue
         if lowered.startswith(("/tp", "/tc")):
-            _, index = _value(arguments, index, 3)
-            continue
-        if lowered.startswith("/std:"):
-            standard = _STANDARDS.get(lowered.partition(":")[2])
-            if standard is None:
-                raise ValueError(f"unsupported compiler argument: {argument}")
-            filtered.append(f"-std={standard}")
-            index += 1
-            continue
-        if lowered.startswith("/arch:"):
-            filtered.extend(_ARCHITECTURES.get(lowered.partition(":")[2], ()))
-            index += 1
-            continue
-        if lowered.startswith("/source-charset:"):
-            filtered.append(f"-finput-charset={argument.partition(':')[2]}")
-            index += 1
-            continue
-        if lowered.startswith("/execution-charset:"):
-            filtered.append(f"-fexec-charset={argument.partition(':')[2]}")
-            index += 1
-            continue
-        if lowered == "/gr":
-            filtered.append("-frtti")
-            index += 1
-            continue
-        if lowered == "/gr-":
-            filtered.append("-fno-rtti")
-            index += 1
+            value, index = _value(arguments, index, 3)
+            filtered.extend(("-x", "c++" if lowered.startswith("/tp") else "c", value))
             continue
         if lowered in _RUNTIMES:
             filtered.append(f"-fms-runtime-lib={_RUNTIMES[lowered]}")
@@ -220,10 +204,17 @@ def msvc_arguments(arguments: list[str], resource_dir: Path | None) -> tuple[str
             filtered.append("-fno-exceptions")
             index += 1
             continue
-        if lowered == "/c":
+        if (
+            lowered == "/c"
+            or lowered in _IGNORED
+            or lowered.startswith(_IGNORED_PREFIXES)
+        ):
             index += 1
             continue
         raise ValueError(f"unsupported compiler argument: {argument}")
+    # The project's own /I entries come first, as MSVC searches them first.
+    for directory in _include_directories():
+        filtered.extend(("-isystem", directory))
     if resource_dir is not None:
         filtered.insert(0, f"-resource-dir={resource_dir}")
     return tuple(filtered)

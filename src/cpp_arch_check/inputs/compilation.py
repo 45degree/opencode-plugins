@@ -258,7 +258,9 @@ def analysis_arguments(
         raise ValueError("arguments must be an array of strings")
     driver, arguments = _driver(arguments)
     if _msvc(driver):
-        return msvc_arguments(arguments, resource_dir)
+        # libclang treats the first argument as the program name; "cl" would
+        # switch it into MSVC driver mode, which rejects libclang arguments.
+        return ("clang", *msvc_arguments(arguments, resource_dir))
 
     options = iter(arguments[1:])
     filtered = ["--no-default-config"]
