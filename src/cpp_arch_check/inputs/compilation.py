@@ -217,12 +217,12 @@ def _driver(arguments: list[str]) -> tuple[str, list[str]]:
     return arguments[0], arguments
 
 
-def _comparable(value: str) -> Path:
+def _comparable(value: str, directory: Path) -> Path:
     path = Path(value)
-    return path.resolve() if path.is_absolute() else path
+    return path.resolve() if path.is_absolute() else (directory / path).resolve()
 
 
-def _given_directories(arguments: list[str]) -> set[Path]:
+def _given_directories(arguments: list[str], directory: Path) -> set[Path]:
     """The include directories the entry already names, in either spelling."""
     found = set()
     index = 0
@@ -231,11 +231,11 @@ def _given_directories(arguments: list[str]) -> set[Path]:
         for option in _DIRECTORY_OPTIONS:
             if argument == option:
                 if index + 1 < len(arguments):
-                    found.add(_comparable(arguments[index + 1]))
+                    found.add(_comparable(arguments[index + 1], directory))
                 index += 1
                 break
             if argument.startswith(option) and len(argument) > len(option):
-                found.add(_comparable(argument[len(option) :]))
+                found.add(_comparable(argument[len(option) :], directory))
                 break
         index += 1
     return found
@@ -276,15 +276,17 @@ def analysis_arguments(
             filtered.append(arg)
     if directory is not None:
         toolchain = toolchain_paths(driver, directory)
-        existing = _given_directories(filtered)
+        existing = _given_directories(filtered, directory)
         standard = not any(item in _NO_STANDARD_INCLUDES for item in filtered)
-        for item in toolchain.includes if standard else ():
-            path = _comparable(item)
+        includes = toolchain.includes if standard else ()
+        frameworks = toolchain.frameworks if standard else ()
+        for item in includes:
+            path = _comparable(item, directory)
             if path not in existing:
                 filtered.extend(("-isystem", item))
                 existing.add(path)
-        for item in toolchain.frameworks:
-            path = _comparable(item)
+        for item in frameworks:
+            path = _comparable(item, directory)
             if path not in existing:
                 filtered.extend(("-iframework", item))
                 existing.add(path)

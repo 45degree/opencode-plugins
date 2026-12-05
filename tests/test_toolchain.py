@@ -17,6 +17,8 @@ if [ "$1" = "-E" ]; then
     printf '#include "..." search starts here:\\n'
     printf '#include <...> search starts here:\\n'
     printf '%s\\n' "$PWD/vendor"
+    printf '%s (framework directory)\\n' "$PWD/frameworks"
+    if [ -n "$CPATH" ]; then printf '%s\\n' "$CPATH"; fi
     printf 'End of search list.\\n'
   } >&2
   exit 0
@@ -47,7 +49,7 @@ class ToolchainPathsTest(unittest.TestCase):
             ],
         }
 
-    def draft(self, commands, sections="", *arguments):
+    def draft(self, commands, sections="", *arguments, env=None):
         self.config(sections)
         self.write("build/compile_commands.json", json.dumps(commands))
         run = subprocess.run(
@@ -63,6 +65,7 @@ class ToolchainPathsTest(unittest.TestCase):
             cwd=self.root,
             capture_output=True,
             text=True,
+            env=env,
         )
         self.assertEqual((run.returncode, run.stderr), (0, ""), run.stderr)
         return run.stdout
@@ -107,6 +110,83 @@ class ToolchainPathsTest(unittest.TestCase):
         command["arguments"][0] = str(self.root / "bin/nothing-clang++")
         draft = self.draft([command])
         self.assertIn("[components.third]", draft)
+
+    def test_directories_the_entry_names_are_not_repeated(self):
+        from cpp_arch_check.inputs.compilation import analysis_arguments
+
+        self.write("bin/my-clang++", FAKE)
+        (self.root / "bin/my-clang++").chmod(0o755)
+        executable = str(self.root / "bin/my-clang++")
+        argv = analysis_arguments(
+            [executable, "-std=c++20", "-Ivendor", "-c", "main.cpp"], None, self.root
+        )
+        # vendor is already named, relative to the entry directory, so the
+        # absolute spelling from the compiler is not added again.
+        self.assertIn("-Ivendor", argv)
+        self.assertNotIn(str(self.root / "vendor"), argv)
+        self.assertNotIn("-isystem", argv)
+        self.assertIn("-iframework", argv)
+        self.assertIn(str(self.root / "frameworks"), argv)
+
+    def test_nostdinc_suppresses_the_search_paths(self):
+        from cpp_arch_check.inputs.compilation import analysis_arguments
+
+        self.write("bin/my-clang++", FAKE)
+        (self.root / "bin/my-clang++").chmod(0o755)
+        executable = str(self.root / "bin/my-clang++")
+        argv = analysis_arguments(
+            [executable, "-nostdinc", "-c", "main.cpp"], None, self.root
+        )
+        self.assertNotIn("-isystem", argv)
+        self.assertNotIn("-iframework", argv)
+
+    def test_a_failing_compiler_with_a_search_list_is_ignored(self):
+        from cpp_arch_check.inputs.compilation import analysis_arguments
+
+        self.write(
+            "bin/fail-clang++",
+            "#!/bin/sh\n"
+            "printf '#include <...> search starts here:\\n%s\\nEnd of search list.\\n'"
+            ' "$PWD/vendor" >&2\n'
+            "exit 1\n",
+        )
+        (self.root / "bin/fail-clang++").chmod(0o755)
+        executable = str(self.root / "bin/fail-clang++")
+        argv = analysis_arguments([executable, "-c", "main.cpp"], None, self.root)
+        self.assertNotIn("-isystem", argv)
+
+    def test_cpath_is_not_part_of_the_compiler_search_list(self):
+        self.compiler()
+        self.write("include/extra.h", "#pragma once\n")
+        self.write("main.cpp", "#include <extra.h>\n")
+        # extra.h resolves through the project -I only; CPATH is not a
+        # compiler default, so the probe must not treat it as one.
+        command = self.command("-Iinclude")
+        environment = {**os.environ, "CPATH": str(self.root / "include")}
+        draft = self.draft([command], "", env=environment)
+        self.assertIn("[components.extra]", draft)
+
+    def test_a_changed_compiler_invalidates_the_cache(self):
+        self.compiler()
+        draft = self.draft([self.command()], "", "--cache", "cache")
+        self.assertIn("1 entries parsed", draft)
+        # A newer compiler reports a different search list.
+        self.write(
+            "vendor2/third.h",
+            "#pragma once\n",
+        )
+        self.write(
+            "bin/my-clang++",
+            FAKE.replace("$PWD/vendor", "$PWD/vendor2"),
+        )
+        (self.root / "bin/my-clang++").chmod(0o755)
+        draft = self.draft([self.command()], "", "--cache", "cache")
+        self.assertIn("1 entries parsed, 0 entries reused", draft)
+        self.assertIn(
+            "# Ownership scope: 0 generated files, 0 test files,"
+            " 1 system headers excluded.\n",
+            draft,
+        )
 
     def test_the_search_paths_are_read_once_per_compiler(self):
         self.compiler()

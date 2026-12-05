@@ -34,12 +34,12 @@ _TOOLCHAINS: dict[tuple[str, int], Toolchain | None] = {}
 def _executable(driver: str, directory: Path) -> Path | None:
     path = Path(driver)
     if path.is_absolute():
-        return path if path.is_file() else None
+        return path.resolve() if path.is_file() else None
     if len(path.parts) > 1:
         candidate = directory / path
         return candidate.resolve() if candidate.is_file() else None
     found = shutil.which(driver)
-    return Path(found) if found is not None else None
+    return Path(found).resolve() if found is not None else None
 
 
 def _search_paths(output: str, directory: Path) -> Toolchain | None:
@@ -79,6 +79,8 @@ def _query(executable: Path, directory: Path) -> Toolchain | None:
             },
         )
     except (OSError, subprocess.SubprocessError):
+        return None
+    if run.returncode != 0:
         return None
     return _search_paths(run.stderr, directory)
 

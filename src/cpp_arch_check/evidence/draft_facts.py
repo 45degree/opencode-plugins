@@ -326,14 +326,16 @@ def collect(tasks, jobs: int = 1, cache=None) -> DraftFacts:
     once; the facts are shared, but every entry keeps its own index.
     """
     facts = DraftFacts()
-    analyzer = _analyzer()
     prepared = []
     failures = []
+    analyzer = None
     for task in tasks:
         index, source, directory, arguments = task
         if arguments is None:
             failures.append(_failed(index, source, "the compile entry has no usable command"))
             continue
+        if analyzer is None:
+            analyzer = _analyzer()
         try:
             argv = analysis_arguments(
                 list(arguments), analyzer.resource_dir, Path(directory)
