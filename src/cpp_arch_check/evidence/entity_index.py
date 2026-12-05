@@ -94,9 +94,17 @@ class Context:
         return f"-m{value}" if option == "-m" else f"{option} {value}"
 
     def flags(self) -> list[str]:
-        """The command-line form of the configuration, for reports."""
+        """The command-line form of the configuration, for reports.
+
+        The target triple comes from the build toolchain, not from the project,
+        so it stays out of the reported switches; conflicts still compare it.
+        """
         flags = [self._macro_flag(name, value) for name, value in self.macros]
-        flags.extend(self._target_flag(option, value) for option, value in self.target)
+        flags.extend(
+            self._target_flag(option, value)
+            for option, value in self.target
+            if option != "-target"
+        )
         return sorted(flags)
 
     def conflicts(self, other: "Context") -> list[str]:

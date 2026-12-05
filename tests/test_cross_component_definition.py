@@ -65,9 +65,9 @@ class CompileContextTest(unittest.TestCase):
                 "-DOTHER=1",
                 "-UGONE",
                 "-m64",
-                "-target x86_64-pc-linux-gnu",
             ],
         )
+        # The target triple is toolchain metadata; conflicts still compare it.
         # The language is the one the driver infers (compilation.input_language):
         # the last -x before the input, else the suffix under the driver.
         for arguments, driver, language in (
