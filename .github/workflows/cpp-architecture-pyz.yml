@@ -58,8 +58,15 @@ jobs:
           pixi run dev-install
           cd examples/msvc-smoke
           pixi run python gen_compile_db.py
-          pixi run python -m cpp_arch_check.cli --config cpp-arch-check.toml
-          pixi run python -c "import json; r = json.load(open('build/report.json')); assert r['status'] == 'passed', r; assert all(v['complete'] for v in r['checks'].values()); print('MSVC smoke', r['status'])"
+          pixi run python -m cpp_arch_check.cli --config cpp-arch-check.toml || true
+          pixi run python - <<'PY'
+          import json
+          report = json.load(open("build/report.json"))
+          print(json.dumps(report, indent=2)[:6000])
+          assert report["status"] == "passed", report["diagnostics"]
+          assert all(item["complete"] for item in report["checks"].values())
+          print("MSVC smoke", report["status"])
+          PY
 
       # The runner image has no uv. The action has no major version tag.
       - uses: astral-sh/setup-uv@v10.4.2
