@@ -16,11 +16,11 @@ description: >
 
 书的方法体系自下而上五层，评审定位、违规归因、修复叙述都按这个骨架：
 
-1. **基础卫生** — 头源配对、自身头最前、include guard（§1.5、§1.6）
-2. **组件设计** — 强内聚单一大类 + utility struct，私有实现、从属组件（§2.1–2.7）
-3. **聚合归属** — 包 / 包组 / 发布单元、charter、UOR（§2.2.16–§2.2.22、§2.13、§3.1、§3.3）
-4. **依赖秩序** — 层与 `allow` 策略、环及九种解法（§1.10、§2.16、§3.5.1）
-5. **复用质量与可测试性** — 接口充分性、protocol class、C 过程接口、insulation、测试驱动（§2.14、§3.2、§3.7、§3.9–3.11）
+1. **基础卫生** — 头源配对、自身头最前、include guard
+2. **组件设计** — 强内聚单一大类 + utility struct，私有实现、从属组件
+3. **聚合归属** — 包 / 包组 / 发布单元、charter、UOR
+4. **依赖秩序** — 层与 `allow` 策略、环及九种解法
+5. **复用质量与可测试性** — 接口充分性、protocol class、C 过程接口、insulation、测试驱动
 
 ## 何时用 / 不用
 
@@ -31,8 +31,8 @@ description: >
 
 | 路径 | 何时读 |
 | --- | --- |
-| [`references/findings.md`](references/findings.md) | 第 3 步：按 `rule` 查原因、修法、书章节、diagnostics |
-| [`references/design-review.md`](references/design-review.md) | 第 4 步：设计判断项的完整判据与九种 levelization 手法 |
+| [`references/findings.md`](references/findings.md) | 第 2 步：按 `rule` 查原因、修法、diagnostics |
+| [`references/design-review.md`](references/design-review.md) | 第 3 步：设计判断项的完整判据与九种 levelization 手法 |
 
 ## 工作流
 
@@ -57,7 +57,7 @@ Windows 用 `python` 调用；pyz 缺失时回 `cpp-architecture-setup` 第 1 �
 
 ### 2. 修脚本查出的错
 
-按 finding 的 `rule` 字段查 [`references/findings.md`](references/findings.md)（原因 + 修法 + 书章节），不要凭 `message` 猜。规则分组：
+按 finding 的 `rule` 字段查 [`references/findings.md`](references/findings.md)（原因 + 修法），不要凭 `message` 猜。规则分组：
 
 | 组 | rules |
 | --- | --- |
@@ -71,19 +71,19 @@ Windows 用 `python` 调用；pyz 缺失时回 `cpp-architecture-setup` 第 1 �
 
 ### 3. 设计判断（工具覆盖之外）
 
-以下每一项都要给出**结论 + 理由 + 书章节**，不能以"工具通过"结案。完整判据见 [`references/design-review.md`](references/design-review.md)。
+以下每一项都要给出**结论 + 理由**，不能以"工具通过"结案。完整判据见 [`references/design-review.md`](references/design-review.md)。
 
-**A. 组件边界与职责** — 组件是否只有一个主要公开类 / 一个 `utility struct`？多个公开类是否满足 §3.3.1 四条共置理由之一（友元、避免环、单一解、"大象身上的跳蚤"）？"因为它小"不算理由。原始功能留在值类型组件，非原始功能（额外类型、业务规则、重量级依赖）升级到 `*Util`（§3.2.7、§3.5.2）。私有细节是做成组件私有类（§2.7.3）、从属组件（§2.7.5），还是公开复用？有没有用私有头 / 跨组件 `friend` / `protected` 偷渡实现（§2.6、§2.14.3）？
+**A. 组件边界与职责** — 组件是否只有一个主要公开类 / 一个 `utility struct`？多个公开类是否满足四条共置理由之一（友元、避免环、单一解、"大象身上的跳蚤"）？"因为它小"不算理由。原始功能留在值类型组件，非原始功能（额外类型、业务规则、重量级依赖）升级到 `*Util`。私有细节是做成组件私有类、从属组件，还是公开复用？有没有用私有头 / 跨组件 `friend` / `protected` 偷渡实现？
 
-**B. 聚合层次与包结构** — 物理聚合是不是只有 2–3 层且平衡（§2.2.16–§2.2.22）？包有没有写清 charter（§3.1.7.1）？必须一起改的软件是否在同一 UOR（§3.3.2/§3.3.6）、应用包是否被外部发布单元依赖（§2.13）？`allow` 是"by decree"的元数据，声明本身的正确性工具无法判定，不得臆造，须向用户确认（§2.16）。
+**B. 聚合层次与包结构** — 物理聚合是不是只有 2–3 层且平衡？包有没有写清 charter？必须一起改的软件是否在同一 UOR、应用包是否被外部发布单元依赖？`allow` 是"by decree"的元数据，声明本身的正确性工具无法判定，不得臆造，须向用户确认。
 
-**C. 层次化可测试性** — 是否存在一个顺序，让每个物理实体都能只依赖"已充分验证过的实体"被独立验证（§2.14.3）？`test_drivers` 只查驱动的数量/命名/位置/依赖范围，**不查测试质量**：一个组件一个 standalone 驱动、与组件同目录、复杂度上限是"一个驱动能测透"；驱动不能偷偷依赖同包兄弟组件或外部环境（§2.14.4–§2.14.7）。构建与测试不在工具覆盖内，须实际运行验证。
+**C. 层次化可测试性** — 是否存在一个顺序，让每个物理实体都能只依赖"已充分验证过的实体"被独立验证？`test_drivers` 只查驱动的数量/命名/位置/依赖范围，**不查测试质量**：一个组件一个 standalone 驱动、与组件同目录、复杂度上限是"一个驱动能测透"；驱动不能偷偷依赖同包兄弟组件或外部环境。构建与测试不在工具覆盖内，须实际运行验证。
 
-**D. 依赖形状与技术选择** — 环检查只说"有环"，选哪种手法解开是设计决策。§3.5.1 的九种 levelization：escalation、demotion、opaque pointers、dumb data、redundancy、callbacks、manager class、factoring、escalating encapsulation。最常用 escalation：把互依功能上提到第三个 `*Util`，让两边独立（§2.6 图 2-48、§3.5.2）。把 `#include` 从 `.h` 挪到 `.cpp` **不解环**，只是把编译期耦合变成链接期耦合。另需判断：架构是分层还是横向、是否所有东西都依赖某个重量级底座（§3.7）、是否押注单一技术（§3.8.2）、是否为了 mock 硬塞 protocol（§3.7.6）、是否该用 insulation 去掉不必要的编译期依赖（§3.10–§3.11）。分解过细会让使用者找不到功能，这条只能权衡（§3.5.2）。
+**D. 依赖形状与技术选择** — 环检查只说"有环"，选哪种手法解开是设计决策。九种 levelization：escalation、demotion、opaque pointers、dumb data、redundancy、callbacks、manager class、factoring、escalating encapsulation。最常用 escalation：把互依功能上提到第三个 `*Util`，让两边独立。把 `#include` 从 `.h` 挪到 `.cpp` **不解环**，只是把编译期耦合变成链接期耦合。另需判断：架构是分层还是横向、是否所有东西都依赖某个重量级底座、是否押注单一技术、是否为了 mock 硬塞 protocol、是否该用 insulation 去掉不必要的编译期依赖。分解过细会让使用者找不到功能，这条只能权衡。
 
-**E. 接口是否适合复用** — 接口有没有泄漏实现细节（分配器、序列化格式、平台类型，§3.2.5/§3.9）；`protocol_class` 只判定显式标记的类，标记本身是否恰当须向维护者确认；`hints.interface_differences` 不比较类布局，跨配置 ABI 另查；遗留/第三方是否按 §2.12 隔离。
+**E. 接口是否适合复用** — 接口有没有泄漏实现细节（分配器、序列化格式、平台类型）；`protocol_class` 只判定显式标记的类，标记本身是否恰当须向维护者确认；`hints.interface_differences` 不比较类布局，跨配置 ABI 另查；遗留/第三方是否单独隔离。
 
-**F. 明确不在工具覆盖内** — 链接期符号、对象文件与静态库依赖、链接期环与 ODR（§1.2、§1.8、§3.4）；CCD/NCCD（§3.7.4.1）；编译数据库之外的源文件与条件编译分支；实际构建与测试。这些要单独安排验证。
+**F. 明确不在工具覆盖内** — 链接期符号、对象文件与静态库依赖、链接期环与 ODR；CCD/NCCD；编译数据库之外的源文件与条件编译分支；实际构建与测试。这些要单独安排验证。
 
 评审输出至少包含：工具结论（status / findings 数 / `checks.*.complete` / diagnostics 数）、A–F 每项结论、不在覆盖内且需另验的项目。模板见 `design-review.md` 末尾。
 

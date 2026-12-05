@@ -4,18 +4,18 @@
 
 ## 配置 ↔ 书概念
 
-| TOML | 书里的东西 | 章节 |
-| --- | --- | --- |
-| `[components.*]` | 物理设计的原子：强内聚单一大类 + utility struct | §2.1–2.7 |
-| `private_patterns`、`header_kinds` | 组件私有实体、片段头 | §2.7.3、§2.6 |
-| `subordinate_to` | 从属组件（同包父组件，名字前缀 `parent_`） | §2.7.5 |
-| `[packages.*]` | 包：有 charter 的可测试聚合 | §2.2、§3.1.7.1 |
-| `[package_groups.*]` | 包组：多个包一起发布 | §2.2.16–§2.2.22 |
-| `[release_units.*]` | 发布单元及其类别 | §2.13 |
-| `allow` | 层与访问策略（by decree） | §1.10、§2.16 |
-| `[conventions]` | 命名、头源配对、目录布局 | §2.4、§2.10、§2.12、§2.15 |
-| `[test_drivers.*]` | 测试驱动的归属与依赖范围 | §2.14 |
-| `[protocols]`、`[procedural_interfaces.*]` | 协议类、C 过程接口 | §3.11.7 |
+| TOML | 书里的东西 |
+| --- | --- |
+| `[components.*]` | 物理设计的原子：强内聚单一大类 + utility struct |
+| `private_patterns`、`header_kinds` | 组件私有实体、片段头 |
+| `subordinate_to` | 从属组件（同包父组件，名字前缀 `parent_`） |
+| `[packages.*]` | 包：有 charter 的可测试聚合 |
+| `[package_groups.*]` | 包组：多个包一起发布 |
+| `[release_units.*]` | 发布单元及其类别 |
+| `allow` | 层与访问策略（by decree） |
+| `[conventions]` | 命名、头源配对、目录布局 |
+| `[test_drivers.*]` | 测试驱动的归属与依赖范围 |
+| `[protocols]`、`[procedural_interfaces.*]` | 协议类、C 过程接口 |
 
 ## 最小骨架
 
@@ -45,9 +45,9 @@ enabled = true
 headers = ["include/core.hpp", "include/detail.hpp"]
 sources = ["src/core.cpp", "src/detail.cpp"]
 own_headers = { "src/core.cpp" = "include/core.hpp", "src/detail.cpp" = "include/detail.hpp" }
-private_patterns = ["detail_*", "*_Imp"]     # §2.7.3 额外下划线私有约定
+private_patterns = ["detail_*", "*_Imp"]     # 额外下划线私有约定
 package = "abc"                              # 指向 [packages.abc]
-subordinate_to = "parent"                    # 同包父组件（§2.7.5）
+subordinate_to = "parent"                    # 同包父组件
 allow = ["util", { unit = "io", components = ["io_reader"] }, { unit = "legacy", virtual = true }]
 header_kinds = { "include/detail.hpp" = "fragment" }
 ```
@@ -71,11 +71,11 @@ allow = []                     # 发布单元之间的直接依赖
 kind = "application"           # library | third_party | legacy | application
 ```
 
-组件 `package` → `[packages.*]` → `group` → `[package_groups.*]`。独立包和包组都是发布单元；`release_units` 只补 `kind`。`kind = "application"` 只能用于独立包（§2.13）。遗留与第三方单元默认不套用命名/布局约定。
+组件 `package` → `[packages.*]` → `group` → `[package_groups.*]`。独立包和包组都是发布单元；`release_units` 只补 `kind`。`kind = "application"` 只能用于独立包。遗留与第三方单元默认不套用命名/布局约定。
 
 ## 约定、提示与专项表
 
-`[conventions]` 覆盖书里的默认约定：`pairing`（`off` / `same_root` / `strict`）、`directory`（`{package}`、`{group}`）、`entry_suffix`（默认 `.m.cpp`）、`enterprise_namespace`、`component_file = "{package}_{base}"`、`entity_pattern`、`macro_pattern`、`test_driver`、`subordinate_separator`、`infer_subordinates`、`private_extra_underscore`。可用 `[conventions.library]` / `.application` / `.legacy` / `.third_party` 按单元类别覆盖。
+`[conventions]` 覆盖默认约定：`pairing`（`off` / `same_root` / `strict`）、`directory`（`{package}`、`{group}`）、`entry_suffix`（默认 `.m.cpp`）、`enterprise_namespace`、`component_file = "{package}_{base}"`、`entity_pattern`、`macro_pattern`、`test_driver`、`subordinate_separator`、`infer_subordinates`、`private_extra_underscore`。可用 `[conventions.library]` / `.application` / `.legacy` / `.third_party` 按单元类别覆盖。
 
 `include_layout`：`angle_brackets`、`directories`、`order`、`alphabetical`、`duplicate`、`groups`（必须恰好列出 `package`、`group`、`external`、`standard` 各一次）、`standard_headers`、`standard_dirs`。`source_layout`：`using_outside_function`、`class_inline_definitions`、`qualified_free_definitions`、`declaration_order`。`include_guards`：`pragma_once`（默认接受顶层 `#pragma once`）、`pattern = "INCLUDED_{STEM}"`、`external_guards`。`local_redeclaration.strict`；`test_drivers` 的 `count` / `suffix` / `directory`。
 
@@ -83,7 +83,7 @@ kind = "application"           # library | third_party | legacy | application
 [protocols]                    # protocol_class 只跑显式标记的类
 geometry = ["geo::Shape"]
 
-[procedural_interfaces.clayer] # C 过程接口层（§3.11.7）
+[procedural_interfaces.clayer] # C 过程接口层
 components = { c_geo = "geometry" }
 template_counterparts = ["geometry"]
 

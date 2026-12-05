@@ -33,7 +33,7 @@ setup 阶段只看 `diagnostics` 与 `checks.<rule>.complete`；`findings` 留�
 
 ## suggest-ownership 的 Needs review
 
-草稿头注释里 `Needs review:` 列出的文件没有自动归属提议，按同一循环处理：逐个向用户确认组件/包归属，登记到 `setup-notes.md` 后在配置里补表。判定标准是职责（§2.1–2.7），不是所在目录。
+草稿头注释里 `Needs review:` 列出的文件没有自动归属提议，按同一循环处理：逐个向用户确认组件/包归属，登记到 `setup-notes.md` 后在配置里补表。判定标准是职责（强内聚单一大类 + utility struct），不是所在目录。
 
 ## 常见误判
 

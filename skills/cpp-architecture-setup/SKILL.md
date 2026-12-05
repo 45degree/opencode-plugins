@@ -63,9 +63,9 @@ python3 <pyz> --config .cpp-architecture/cpp-arch-check.toml suggest-ownership \
 
 把草稿整理成清单，逐项向用户确认并记录到 `setup-notes.md`：
 
-1. **组件划分** — 每个组件是否"强内聚单一大类 + utility struct"（§2.1–2.7）？按职责切，不按目录切；多个公开类要能说出 §3.3.1 的共置理由。
-2. **聚合归属** — 组件 → 包 → 包组 → 发布单元（§2.2、§2.13）；包的 charter 是什么；哪些软件必须一起改（UOR，§3.3）。
-3. **`allow` 策略** — 每层声明允许的直接依赖（§2.16，by decree）。工具不会推断，必须逐项问用户；省略会报 `policy_undeclared`。
+1. **组件划分** — 每个组件是否"强内聚单一大类 + utility struct"？按职责切，不按目录切；多个公开类要能说出共置理由（友元、避免环、单一解、"大象身上的跳蚤"）。
+2. **聚合归属** — 组件 → 包 → 包组 → 发布单元；包的 charter 是什么；哪些软件必须一起改（UOR）。
+3. **`allow` 策略** — 每层声明允许的直接依赖（by decree）。工具不会推断，必须逐项问用户；省略会报 `policy_undeclared`。
 
 ## 5. 渐进启用
 
