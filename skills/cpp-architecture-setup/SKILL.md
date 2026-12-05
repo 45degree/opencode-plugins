@@ -41,13 +41,7 @@ python3 .cpp-architecture/bin/cpp-arch-check-*.pyz --version
 
 ## 2. 编译数据库（硬前提）
 
-| 构建方式      | 命令                                                     |
-| ------------- | -------------------------------------------------------- |
-| CMake         | `cmake -S . -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON` |
-| Make / 自定义 | `bear -- make -j`                                        |
-| ninja         | `ninja -t compdb > compile_commands.json`                |
-
-条目要覆盖**所有受管源文件**，`directory`/`-I` 正确，且不依赖 PCH、C++ modules、响应文件、编译器插件（工具不支持）。工具会自动向编译数据库里的编译器查询默认 include 路径（系统头），不需要设置 `CPLUS_INCLUDE_PATH` / `CPATH`。不要手写伪造条目——伪条目只会产出 `analysis_failed` / `clang_diagnostic`。
+找不到 `compile_commands.json` 就直接报错停止，让用户提供正确导出的文件；不要自行生成，也不要伪造条目。条目要覆盖**所有受管源文件**，`directory`/`-I` 正确，且不依赖 PCH、C++ modules、响应文件、编译器插件（工具不支持）。
 
 ## 3. 起草归属
 
