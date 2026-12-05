@@ -4,18 +4,18 @@
 
 ## 配置 ↔ 书概念
 
-| TOML | 书里的东西 |
-| --- | --- |
-| `[components.*]` | 物理设计的原子：强内聚单一大类 + utility struct |
-| `private_patterns`、`header_kinds` | 组件私有实体、片段头 |
-| `subordinate_to` | 从属组件（同包父组件，名字前缀 `parent_`） |
-| `[packages.*]` | 包：有 charter 的可测试聚合 |
-| `[package_groups.*]` | 包组：多个包一起发布 |
-| `[release_units.*]` | 发布单元及其类别 |
-| `allow` | 层与访问策略（by decree） |
-| `[conventions]` | 命名、头源配对、目录布局 |
-| `[test_drivers.*]` | 测试驱动的归属与依赖范围 |
-| `[protocols]`、`[procedural_interfaces.*]` | 协议类、C 过程接口 |
+| TOML                                       | 书里的东西                                      |
+| ------------------------------------------ | ----------------------------------------------- |
+| `[components.*]`                           | 物理设计的原子：强内聚单一大类 + utility struct |
+| `private_patterns`、`header_kinds`         | 组件私有实体、片段头                            |
+| `subordinate_to`                           | 从属组件（同包父组件，名字前缀 `parent_`）      |
+| `[packages.*]`                             | 包：有 charter 的可测试聚合                     |
+| `[package_groups.*]`                       | 包组：多个包一起发布                            |
+| `[release_units.*]`                        | 发布单元及其类别                                |
+| `allow`                                    | 层与访问策略（by decree）                       |
+| `[conventions]`                            | 命名、头源配对、目录布局                        |
+| `[test_drivers.*]`                         | 测试驱动的归属与依赖范围                        |
+| `[protocols]`、`[procedural_interfaces.*]` | 协议类、C 过程接口                              |
 
 ## 最小骨架
 

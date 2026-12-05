@@ -6,29 +6,29 @@
 
 ## 速查表
 
-| rule | 为什么会报 | 主要修法 |
-| --- | --- | --- |
-| `own_header_first` | 源文件第一条实质内容不是自身头，头无法被独立验证 | 自身 `#include` 提到最前，用 `<>` |
-| `external_definition_declared` | `.cpp` 导出了头里没声明的外部链接实体 | 头里补声明，或改成真正的局部实体 |
-| `cross_component_definition` | 头里声明的实体定义在别的组件 | 把定义搬回声明所属组件 |
-| `local_redeclaration` | 用本地 `extern`/原型代替 `#include` | 删本地声明，直接包含提供方头 |
-| `header_isolation` | 头不能独立解析（依赖包含顺序/强制预包含） | 补齐头自身需要的声明，别靠 PCH |
-| `include_guards` | guard 范围/宏名/唯一性不对 | 内部 guard 覆盖全头，宏名可由组件名推导 |
-| `component_cycles` | 组件图强连通分量成环 | 选 levelization 手法解环，别把 include 挪进 `.cpp` 装解环 |
-| `dependency_graph` | 允许图/实际图有聚合环，层号异常 | 修 `allow` 声明或修实际依赖方向 |
-| `include_policy` | 包含越界、策略未声明或显式禁止 | 补 `allow`，或把依赖改成合法方向 |
-| `cross_component_friends` | 跨组件友元 | 共置到同一组件，或改走公开接口 |
-| `component_boundaries` | 访问组件私有实体 / 越权包含从属组件 | 公开别名、父组件路径、或拆接口 |
-| `include_layout` | 尖括号、分组、组内顺序、重复包含 | 按 `[checks.include_layout]` 约定排版 |
-| `source_layout` | 函数外 `using`、类内定义、限定名自由函数、声明顺序 | 按组件内布局约定重排 |
-| `naming` | 包/组件/文件/命名空间/实体/宏命名与唯一性 | 改 `[conventions]` 或改名 |
-| `directory_layout` | 组件文件不在所属包目录 | 移动文件或改 `conventions.directory` |
-| `application` | `main`/入口位置不对，应用包被外部依赖 | 共用逻辑下沉，入口独立 |
-| `test_drivers` | 驱动归属/数量/命名/位置/依赖范围 | `[test_drivers.*]` 声明，一组件一驱动 |
-| `protocol_class` | 标记的协议类含数据成员/非纯虚/内联虚析构/错误基类 | 按协议类规范重写 |
-| `procedural_interface` | C 接口映射、物理分离、同层包含、C 上下文解析 | 声明映射并拆开接口组件 |
-| `transitive_include`（有限） | 依赖别的头间接包含来的功能 | 直接包含提供方头 |
-| `dynamic_global_initialization`（有限） | 文件/命名空间作用域对象运行时初始化 | 函数内静态或常量初始化 |
+| rule                                    | 为什么会报                                         | 主要修法                                                  |
+| --------------------------------------- | -------------------------------------------------- | --------------------------------------------------------- |
+| `own_header_first`                      | 源文件第一条实质内容不是自身头，头无法被独立验证   | 自身 `#include` 提到最前，用 `<>`                         |
+| `external_definition_declared`          | `.cpp` 导出了头里没声明的外部链接实体              | 头里补声明，或改成真正的局部实体                          |
+| `cross_component_definition`            | 头里声明的实体定义在别的组件                       | 把定义搬回声明所属组件                                    |
+| `local_redeclaration`                   | 用本地 `extern`/原型代替 `#include`                | 删本地声明，直接包含提供方头                              |
+| `header_isolation`                      | 头不能独立解析（依赖包含顺序/强制预包含）          | 补齐头自身需要的声明，别靠 PCH                            |
+| `include_guards`                        | guard 范围/宏名/唯一性不对                         | 内部 guard 覆盖全头，宏名可由组件名推导                   |
+| `component_cycles`                      | 组件图强连通分量成环                               | 选 levelization 手法解环，别把 include 挪进 `.cpp` 装解环 |
+| `dependency_graph`                      | 允许图/实际图有聚合环，层号异常                    | 修 `allow` 声明或修实际依赖方向                           |
+| `include_policy`                        | 包含越界、策略未声明或显式禁止                     | 补 `allow`，或把依赖改成合法方向                          |
+| `cross_component_friends`               | 跨组件友元                                         | 共置到同一组件，或改走公开接口                            |
+| `component_boundaries`                  | 访问组件私有实体 / 越权包含从属组件                | 公开别名、父组件路径、或拆接口                            |
+| `include_layout`                        | 尖括号、分组、组内顺序、重复包含                   | 按 `[checks.include_layout]` 约定排版                     |
+| `source_layout`                         | 函数外 `using`、类内定义、限定名自由函数、声明顺序 | 按组件内布局约定重排                                      |
+| `naming`                                | 包/组件/文件/命名空间/实体/宏命名与唯一性          | 改 `[conventions]` 或改名                                 |
+| `directory_layout`                      | 组件文件不在所属包目录                             | 移动文件或改 `conventions.directory`                      |
+| `application`                           | `main`/入口位置不对，应用包被外部依赖              | 共用逻辑下沉，入口独立                                    |
+| `test_drivers`                          | 驱动归属/数量/命名/位置/依赖范围                   | `[test_drivers.*]` 声明，一组件一驱动                     |
+| `protocol_class`                        | 标记的协议类含数据成员/非纯虚/内联虚析构/错误基类  | 按协议类规范重写                                          |
+| `procedural_interface`                  | C 接口映射、物理分离、同层包含、C 上下文解析       | 声明映射并拆开接口组件                                    |
+| `transitive_include`（有限）            | 依赖别的头间接包含来的功能                         | 直接包含提供方头                                          |
+| `dynamic_global_initialization`（有限） | 文件/命名空间作用域对象运行时初始化                | 函数内静态或常量初始化                                    |
 
 ## 头文件与包含
 
@@ -82,36 +82,36 @@
 
 `hints.*` 单独写在报告的 `hints` 段，不改变违规数、覆盖或退出码。用途与限制：
 
-| hint | 提示什么 | 动手前必须核对 |
-| --- | --- | --- |
-| `unnecessary_includes` | 受管直接包含在同文件未见已解析的使用 | 宏、条件编译分支、隐式依赖 |
-| `header_coupling` | 受管头直接包含另一组件头 | 这条依赖是否真需要，由维护者判断 |
-| `multiple_public_classes` | 一个头里多个顶层公开类 | 是否满足四条共置理由 |
-| `interface_differences` | 同一声明在互斥编译配置里类型/定义状态不同 | 不比较类布局，跨配置 ABI 另查 |
-| `test_resources` | 驱动里的路径式字符串/资源调用参数 | 工具不执行驱动 |
-| `reachability` | 可达组件数 | 计数不衡量链接成本，别当 CCD 用 |
+| hint                      | 提示什么                                  | 动手前必须核对                   |
+| ------------------------- | ----------------------------------------- | -------------------------------- |
+| `unnecessary_includes`    | 受管直接包含在同文件未见已解析的使用      | 宏、条件编译分支、隐式依赖       |
+| `header_coupling`         | 受管头直接包含另一组件头                  | 这条依赖是否真需要，由维护者判断 |
+| `multiple_public_classes` | 一个头里多个顶层公开类                    | 是否满足四条共置理由             |
+| `interface_differences`   | 同一声明在互斥编译配置里类型/定义状态不同 | 不比较类布局，跨配置 ABI 另查    |
+| `test_resources`          | 驱动里的路径式字符串/资源调用参数         | 工具不执行驱动                   |
+| `reachability`            | 可达组件数                                | 计数不衡量链接成本，别当 CCD 用  |
 
 ## diagnostics 与退出码
 
-| 退出码 / status | 含义 | 处置 |
-| --- | --- | --- |
-| `0` / `passed` | 覆盖完整、无违规 | 仍需完成设计判断（[`design-review.md`](design-review.md)） |
-| `1` / `violations` | 覆盖完整、发现违规 | 按本文逐条修 |
-| `2` / `incomplete` | 覆盖不完整（有 `checks.*.complete == false`） | 先消 diagnostics、补编译证据，零 findings 也不算通过 |
-| `2` / `error` | 配置错或运行失败 | 先修配置/环境 |
+| 退出码 / status    | 含义                                          | 处置                                                       |
+| ------------------ | --------------------------------------------- | ---------------------------------------------------------- |
+| `0` / `passed`     | 覆盖完整、无违规                              | 仍需完成设计判断（[`design-review.md`](design-review.md)） |
+| `1` / `violations` | 覆盖完整、发现违规                            | 按本文逐条修                                               |
+| `2` / `incomplete` | 覆盖不完整（有 `checks.*.complete == false`） | 先消 diagnostics、补编译证据，零 findings 也不算通过       |
+| `2` / `error`      | 配置错或运行失败                              | 先修配置/环境                                              |
 
-| code | 通常原因 | 处置 |
-| --- | --- | --- |
-| `run_error` | 配置/路径/依赖异常 | 查 TOML 与 `compile_commands` 路径基准 |
-| `invalid_compile_entry` | 编译数据库条目格式或路径不合法 | 重新导出编译数据库 |
-| `analysis_failed` | Clang 未成功解析该翻译单元 | 补 `-I`、生成头、去掉不支持的 PCH/modules/响应文件参数 |
-| `clang_diagnostic` | Clang 报出的编译问题 | 让项目先能编译 |
-| `header_not_observed` / `source_not_analyzed` | 头没被任何成功翻译单元进入 / 源没有成功的编译命令 | 补全编译数据库覆盖；这是覆盖缺口不是通过 |
-| `unattributed_include` | 被包含的组件没声明 `package`，`include_layout` 无法判定它属于哪个分组 | 给组件补 `package` → `[packages.*]`，或关闭 `include_layout` 的 `order`/分组检查 |
-| `policy_undeclared` / `dependency_unproven` | `allow` 未声明 / 依赖关系证据不足 | 补声明或补编译上下文 |
-| `unresolved_reference` / `entity_unresolved` | 引用/实体身份无法解析 | 补头、补包含、确认归属 |
-| `source_unreadable` / `diagnostic_suppressed` | 源读不到 / 诊断被屏蔽 | 修文件权限或去掉屏蔽诊断的编译选项 |
-| `external_guard_unresolved` / `guard_undef_ambiguous` | 外部 guard 目标无法确认 / `#undef` 使 guard 判定歧义 | 关闭 `external_guards`，或清理冗余外部 guard |
+| code                                                  | 通常原因                                                              | 处置                                                                             |
+| ----------------------------------------------------- | --------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `run_error`                                           | 配置/路径/依赖异常                                                    | 查 TOML 与 `compile_commands` 路径基准                                           |
+| `invalid_compile_entry`                               | 编译数据库条目格式或路径不合法                                        | 重新导出编译数据库                                                               |
+| `analysis_failed`                                     | Clang 未成功解析该翻译单元                                            | 补 `-I`、生成头、去掉不支持的 PCH/modules/响应文件参数                           |
+| `clang_diagnostic`                                    | Clang 报出的编译问题                                                  | 让项目先能编译                                                                   |
+| `header_not_observed` / `source_not_analyzed`         | 头没被任何成功翻译单元进入 / 源没有成功的编译命令                     | 补全编译数据库覆盖；这是覆盖缺口不是通过                                         |
+| `unattributed_include`                                | 被包含的组件没声明 `package`，`include_layout` 无法判定它属于哪个分组 | 给组件补 `package` → `[packages.*]`，或关闭 `include_layout` 的 `order`/分组检查 |
+| `policy_undeclared` / `dependency_unproven`           | `allow` 未声明 / 依赖关系证据不足                                     | 补声明或补编译上下文                                                             |
+| `unresolved_reference` / `entity_unresolved`          | 引用/实体身份无法解析                                                 | 补头、补包含、确认归属                                                           |
+| `source_unreadable` / `diagnostic_suppressed`         | 源读不到 / 诊断被屏蔽                                                 | 修文件权限或去掉屏蔽诊断的编译选项                                               |
+| `external_guard_unresolved` / `guard_undef_ambiguous` | 外部 guard 目标无法确认 / `#undef` 使 guard 判定歧义                  | 关闭 `external_guards`，或清理冗余外部 guard                                     |
 
 ## 修复纪律
 

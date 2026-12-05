@@ -5,31 +5,31 @@ setup 阶段只看 `diagnostics` 与 `checks.<rule>.complete`；`findings` 留�
 
 ## 判定口径
 
-| status | 说明 | 先做什么 |
-| --- | --- | --- |
-| `error` | 配置/环境级失败 | 先修 TOML 与路径，再谈其它诊断 |
-| `incomplete` | 有已启用规则 `complete == false` | 一定有对应诊断，逐条消 |
-| `violations` | 覆盖完整、只是代码违规 | setup 可以结束，交给 check skill |
+| status       | 说明                             | 先做什么                         |
+| ------------ | -------------------------------- | -------------------------------- |
+| `error`      | 配置/环境级失败                  | 先修 TOML 与路径，再谈其它诊断   |
+| `incomplete` | 有已启用规则 `complete == false` | 一定有对应诊断，逐条消           |
+| `violations` | 覆盖完整、只是代码违规           | setup 可以结束，交给 check skill |
 
 ## 按 code 处置
 
-| code | 含义 | 处置 | 先向用户确认 |
-| --- | --- | --- | --- |
-| `run_error` | 配置/路径/依赖异常 | 查 TOML 与 `compile_commands` 的路径基准（相对 `.cpp-architecture/`） | 配置是否放错目录 |
-| `invalid_compile_entry` | 编译数据库条目格式或路径非法 | 重新导出编译数据库；检查 `directory` 与 `arguments` | — |
-| `analysis_failed` | Clang 未成功解析该翻译单元 | 补 `-I`、生成头、标准库路径；去掉 PCH/modules/响应文件/插件参数 | 该文件是否本就该被排除 |
-| `clang_diagnostic` | Clang 报出的编译问题 | 让项目先能编译；若是条件编译分支，考虑排除或补 `-D` | 这条分支是否在检查范围内 |
-| `header_not_observed` | 头没被任何成功翻译单元包含 | 补编译条目或让受管源包含它；纯声明头确认 `header_kinds = "fragment"` | 这个头是否仍是公开接口 |
-| `source_not_analyzed` | 源没有成功的编译命令 | 补编译数据库覆盖 | 这个源是否已废弃 |
-| `unattributed_include` | 被包含的组件没声明 `package`，`include_layout` 无法判分组 | 给组件补 `package` → `[packages.*]`；或关闭分组检查 | 组件归哪个包 |
-| `policy_undeclared` | 有直接依赖但 `allow` 未声明 | 逐项补 `allow`；`allow = []` 是"禁止"不是"未声明" | 允许哪些直接依赖 |
-| `dependency_unproven` | 依赖关系证据不足 | 补编译上下文或确认归属 | 这条包含是否真实存在 |
-| `unresolved_reference` | 引用无法解析到实体 | 补头、补包含、确认归属 | 该引用属于哪个组件 |
-| `entity_unresolved` | 实体身份无法确定 | 同上；检查是否有重复定义 | — |
-| `source_unreadable` | 源文件读不到 | 修权限或路径 | — |
-| `diagnostic_suppressed` | 诊断被编译选项屏蔽 | 去掉 `-w` 类选项 | 这是否有意为之 |
-| `external_guard_unresolved` | 外部 guard 目标无法确认 | 关闭 `external_guards` 或清理冗余外部 guard | 项目是否真有外部 guard 约定 |
-| `guard_undef_ambiguous` | `#undef` 使 guard 判定歧义 | 清理该用法或关闭对应检查 | — |
+| code                        | 含义                                                      | 处置                                                                  | 先向用户确认                |
+| --------------------------- | --------------------------------------------------------- | --------------------------------------------------------------------- | --------------------------- |
+| `run_error`                 | 配置/路径/依赖异常                                        | 查 TOML 与 `compile_commands` 的路径基准（相对 `.cpp-architecture/`） | 配置是否放错目录            |
+| `invalid_compile_entry`     | 编译数据库条目格式或路径非法                              | 重新导出编译数据库；检查 `directory` 与 `arguments`                   | —                           |
+| `analysis_failed`           | Clang 未成功解析该翻译单元                                | 补 `-I`、生成头、标准库路径；去掉 PCH/modules/响应文件/插件参数       | 该文件是否本就该被排除      |
+| `clang_diagnostic`          | Clang 报出的编译问题                                      | 让项目先能编译；若是条件编译分支，考虑排除或补 `-D`                   | 这条分支是否在检查范围内    |
+| `header_not_observed`       | 头没被任何成功翻译单元包含                                | 补编译条目或让受管源包含它；纯声明头确认 `header_kinds = "fragment"`  | 这个头是否仍是公开接口      |
+| `source_not_analyzed`       | 源没有成功的编译命令                                      | 补编译数据库覆盖                                                      | 这个源是否已废弃            |
+| `unattributed_include`      | 被包含的组件没声明 `package`，`include_layout` 无法判分组 | 给组件补 `package` → `[packages.*]`；或关闭分组检查                   | 组件归哪个包                |
+| `policy_undeclared`         | 有直接依赖但 `allow` 未声明                               | 逐项补 `allow`；`allow = []` 是"禁止"不是"未声明"                     | 允许哪些直接依赖            |
+| `dependency_unproven`       | 依赖关系证据不足                                          | 补编译上下文或确认归属                                                | 这条包含是否真实存在        |
+| `unresolved_reference`      | 引用无法解析到实体                                        | 补头、补包含、确认归属                                                | 该引用属于哪个组件          |
+| `entity_unresolved`         | 实体身份无法确定                                          | 同上；检查是否有重复定义                                              | —                           |
+| `source_unreadable`         | 源文件读不到                                              | 修权限或路径                                                          | —                           |
+| `diagnostic_suppressed`     | 诊断被编译选项屏蔽                                        | 去掉 `-w` 类选项                                                      | 这是否有意为之              |
+| `external_guard_unresolved` | 外部 guard 目标无法确认                                   | 关闭 `external_guards` 或清理冗余外部 guard                           | 项目是否真有外部 guard 约定 |
+| `guard_undef_ambiguous`     | `#undef` 使 guard 判定歧义                                | 清理该用法或关闭对应检查                                              | —                           |
 
 ## suggest-ownership 的 Needs review
 

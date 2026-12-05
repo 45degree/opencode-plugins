@@ -35,9 +35,9 @@ description: >
 
 ## 文件
 
-| 路径 | 何时读 |
-| --- | --- |
-| [`references/findings.md`](references/findings.md) | 第 2 步：按 `rule` 查原因、修法、diagnostics |
+| 路径                                                         | 何时读                                                |
+| ------------------------------------------------------------ | ----------------------------------------------------- |
+| [`references/findings.md`](references/findings.md)           | 第 2 步：按 `rule` 查原因、修法、diagnostics          |
 | [`references/design-review.md`](references/design-review.md) | 第 3 步：设计判断项的完整判据与九种 levelization 手法 |
 
 ## 工作流
@@ -51,11 +51,11 @@ python3 .cpp-architecture/bin/cpp-arch-check-*.pyz \
 
 Windows 用 `python` 调用；pyz 缺失时提示用户运行 `cpp-architecture-setup`。
 
-| 码 | status | 含义 |
-| --- | --- | --- |
-| 0 | `passed` | 全部规则覆盖完整、无违规 |
-| 1 | `violations` | 覆盖完整、有违规 |
-| 2 | `incomplete` / `error` | 配置未就绪：停止评审，请用户运行 `cpp-architecture-setup` |
+| 码  | status                 | 含义                                                      |
+| --- | ---------------------- | --------------------------------------------------------- |
+| 0   | `passed`               | 全部规则覆盖完整、无违规                                  |
+| 1   | `violations`           | 覆盖完整、有违规                                          |
+| 2   | `incomplete` / `error` | 配置未就绪：停止评审，请用户运行 `cpp-architecture-setup` |
 
 报告里按顺序看：`status` → `diagnostics` → `checks.<rule>.complete` → `findings` → `hints`。
 **`complete == false` 或 diagnostics 非空时，"零 findings" 不是合规**，也说明前置条件不成立：停止评审，把缺口交回 `cpp-architecture-setup`（由用户手动运行），不要在 check 里改配置了事。
@@ -65,12 +65,12 @@ Windows 用 `python` 调用；pyz 缺失时提示用户运行 `cpp-architecture-
 
 按 finding 的 `rule` 字段查 [`references/findings.md`](references/findings.md)（原因 + 修法），不要凭 `message` 猜。规则分组：
 
-| 组 | rules |
-| --- | --- |
+| 组                     | rules                                                                                                                                    |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | 组件四属性与头文件卫生 | `own_header_first` `external_definition_declared` `cross_component_definition` `local_redeclaration` `header_isolation` `include_guards` |
-| 包含、布局与实体边界 | `transitive_include` `include_layout` `source_layout` `cross_component_friends` `component_boundaries` `dynamic_global_initialization` |
-| 依赖图与访问策略 | `component_cycles` `dependency_graph` `include_policy` |
-| 命名、组织、专项 | `naming` `directory_layout` `application` `test_drivers` `protocol_class` `procedural_interface` |
+| 包含、布局与实体边界   | `transitive_include` `include_layout` `source_layout` `cross_component_friends` `component_boundaries` `dynamic_global_initialization`   |
+| 依赖图与访问策略       | `component_cycles` `dependency_graph` `include_policy`                                                                                   |
+| 命名、组织、专项       | `naming` `directory_layout` `application` `test_drivers` `protocol_class` `procedural_interface`                                         |
 
 `transitive_include` / `dynamic_global_initialization` 是**有限检查**，`hints.*`（`unnecessary_includes`、`header_coupling`、`multiple_public_classes`、`interface_differences`、`test_resources`、`reachability`）不改变退出码，都要连同 diagnostics 读。
 修完重跑：确认违规下降、`complete` 变 true、未新增 diagnostics。
