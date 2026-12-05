@@ -12,8 +12,6 @@ metadata:
 
 # cpp-architecture-setup
 
-本 skill 在 frontmatter 里关闭了模型自动调用（`disable-model-invocation: true`、`opencode/autoinvoke: false`），由用户手动触发；check 前置不满足时只提示用户运行本 skill，不要自动进入。
-
 在 `<项目>/.cpp-architecture/` 产出一份**证据完整**的配置，让之后每次运行都不会把"没看到"报成"没问题"。
 
 | 产物                  | 内容                                              | 进 git |
