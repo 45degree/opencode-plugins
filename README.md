@@ -109,7 +109,7 @@ pyz 只在构建它的平台和架构上可用。开发环境可用 `LIBCLANG_FI
 
 编译数据库支持 Linux 上 Clang 或 GCC 驱动的 `arguments` 和符合 POSIX 引号规则的 `command`。分析使用编译条目的 `directory`，不执行编译条目本身。预编译头、C++ 模块、响应文件及编译器插件参数不受支持。
 
-对 Clang 和 GCC 驱动，工具读取编译器的目标三元组（`-dumpmachine`）和默认包含路径（`-E -v`），把路径作为系统头目录加入，并用 `-target` 让 libclang 按构建目标解析；MinGW 的 libstdc++ 因此不会被当成 MSVC 目标解析。这样编译数据库所属环境（例如 Pixi 或 conda）的标准库和随环境安装的第三方头无需再通过 `CPLUS_INCLUDE_PATH` 提供。数据库里的编译器不存在、没有输出搜索列表或目标时，退回条目自身的参数；带 `-nostdinc`、`-nostdinc++` 或 `--no-standard-includes` 的条目不再追加这些目录。
+对 Clang 和 GCC 驱动，工具读取编译器的目标三元组（`-dumpmachine`）和默认包含路径（`-E -v`），把路径作为系统头目录加入，目标与 libclang 的默认目标不同时用 `-target` 对齐；MinGW 的 libstdc++ 因此不会被当成 MSVC 目标解析。这样编译数据库所属环境（例如 Pixi 或 conda）的标准库和随环境安装的第三方头无需再通过 `CPLUS_INCLUDE_PATH` 提供。数据库里的编译器不存在、没有输出搜索列表或目标时，退回条目自身的参数；带 `-nostdinc`、`-nostdinc++` 或 `--no-standard-includes` 的条目不再追加这些目录。
 
 MSVC 的 `cl` 和 `clang-cl` 条目接受常见参数：`/I`、`/D`、`/U`、`/FI`、`/std:`、`/arch:`、`/EH`、`/MD`、`/MT`、`/GR`、字符集选项等；输出、警告、优化和链接参数被忽略，预编译头和未知参数报为该条目的错误。MSVC 的系统头来自 `INCLUDE` 环境变量（Visual Studio 开发人员命令提示符会设置），目标按 `VSCMD_ARG_TGT_ARCH` 或主机架构选择。
 
