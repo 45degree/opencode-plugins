@@ -1,11 +1,10 @@
 ---
 name: cpp-architecture-check
 description: >
-  按 John Lakos《Large-Scale C++, Volume I: Process and Architecture》评审 C++ 工程的
-  物理架构：运行 cpp-arch-check，按规则修复违规，并完成工具覆盖之外的设计判断
-  （组件边界、聚合层次、可测试性、依赖形状、接口复用）。
-  触发：要求检查 C++ 代码库架构 / 组件依赖 / 循环依赖 / 头文件卫生 / 物理设计、
-  重构拆包分层后做对比、修 cpp-arch-check 报告。
+  评审、修复 C++ 工程的物理架构：运行 cpp-arch-check，按规则修复违规，并完成工具覆盖
+  之外的设计判断（组件边界、聚合层次、可测试性、依赖形状、接口复用）。
+  触发：检查 C++ 代码库架构 / 组件依赖 / 循环依赖 / 头文件卫生 / 物理设计、重构拆包分层
+  后做对比、修 cpp-arch-check 报告、按 Large-Scale C++（Lakos）规范做 review。
   不用于：初始化配置与消除 setup 诊断（那是用户手动运行的 cpp-architecture-setup）、纯逻辑设计、
   代码风格、编译错误排查、性能调优本身。
 ---

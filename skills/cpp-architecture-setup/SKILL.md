@@ -2,10 +2,8 @@
 name: cpp-architecture-setup
 description: >
   为 C++ 工程初始化 cpp-arch-check：获取检查器、从编译数据库起草组件/包归属、与用户对齐
-  `allow` 策略、渐进启用规则，在 .cpp-architecture/ 下生成配置与诊断，逐条消除诊断直到
-  setup 通过。
-  仅在用户显式要求时使用（手动调用）：给项目接入/初始化 C++ 物理架构检查、生成
-  cpp-arch-check 配置、修 setup 诊断。不要让其他 skill 或流程自动调用本 skill。
+  `allow` 策略、渐进启用规则，在 .cpp-architecture/ 下生成配置并消除诊断直到 setup 通过。
+  触发（需用户手动调用）：初始化 C++ 物理架构检查、生成或修复 cpp-arch-check 配置。
   不用于：日常运行检查、修业务代码里的架构违规（用 cpp-architecture-check）。
 disable-model-invocation: true
 metadata:
