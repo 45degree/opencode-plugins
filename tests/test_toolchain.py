@@ -188,6 +188,16 @@ class ToolchainPathsTest(unittest.TestCase):
             draft,
         )
 
+    def test_gcc_drivers_are_not_probed(self):
+        self.compiler()
+        self.write("bin/my-g++", FAKE)
+        (self.root / "bin/my-g++").chmod(0o755)
+        command = self.command("-Ivendor")
+        command["arguments"][0] = str(self.root / "bin/my-g++")
+        draft = self.draft([command])
+        self.assertFalse((self.root / "queries.log").exists())
+        self.assertIn("[components.third]", draft)
+
     def test_the_search_paths_are_read_once_per_compiler(self):
         self.compiler()
         self.write("second.cpp", "#include <third.h>\n")

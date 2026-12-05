@@ -90,9 +90,12 @@ def toolchain_paths(driver: str, directory: Path) -> Toolchain:
 
     The database names the compiler that built the project; its default paths
     are the ones its translation units need, and libclang does not know them.
+    Only Clang drivers are asked: libclang shares their target and builtin
+    headers, while another compiler's standard library may target a different
+    ABI and fail to parse.
     """
     executable = _executable(driver, directory)
-    if executable is None:
+    if executable is None or "clang" not in executable.stem.lower():
         return Toolchain()
     try:
         key = (str(executable), executable.stat().st_mtime_ns)
