@@ -207,6 +207,49 @@ sources = ["%s"]
             findings,
         )
 
+    def test_list_options_accept_several_suffixes_and_directories(self):
+        self.project.config(
+            """
+[checks.test_drivers]
+count = 2
+suffix = [".t.cpp", "_test.cpp"]
+directory = ["tests", "checks"]
+[components.foo]
+headers = ["include/foo.h"]
+sources = ["foo.cpp"]
+[test_drivers.foo_test]
+component = "foo"
+sources = ["tests/foo.t.cpp"]
+[test_drivers.bar_test]
+component = "foo"
+sources = ["checks/bar_test.cpp"]
+"""
+        )
+        self.header("foo.h")
+        self.source("foo.cpp", "foo.h")
+        self.driver("tests/foo.t.cpp", "foo.h")
+        self.driver("checks/bar_test.cpp", "foo.h")
+        report = self.report(
+            [
+                self.project.command("foo.cpp"),
+                self.project.command("tests/foo.t.cpp"),
+                self.project.command("checks/bar_test.cpp"),
+            ],
+            0,
+        )
+        self.assertEqual(
+            (report["status"], report["findings"], report["diagnostics"]),
+            ("passed", [], []),
+        )
+        self.assertEqual(
+            report["test_drivers"]["options"],
+            {
+                "count": 2,
+                "suffix": [".t.cpp", "_test.cpp"],
+                "directory": ["tests", "checks"],
+            },
+        )
+
     def test_same_package_direct_dependencies_of_the_component_are_allowed(self):
         self.project.config(
             """

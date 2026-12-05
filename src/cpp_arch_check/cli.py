@@ -77,11 +77,16 @@ def _write_draft(output: Path, text: str) -> None:
 
 def _suggest_ownership(options, config_file: Path, config: Config) -> int:
     """Print the draft, or create it where nothing exists yet."""
+    jobs = options.jobs if options.jobs is not None else min(4, os.cpu_count() or 1)
+    if jobs < 1:
+        raise ValueError("--jobs must be at least 1")
     draft = draft_ownership(
         config_file,
         config_file.read_bytes().decode("utf-8"),
         config,
         options.cmake_api,
+        jobs=jobs,
+        cache=options.cache,
     )
     if options.output is None:
         # The draft starts with the configuration verbatim. Translating line
@@ -129,7 +134,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     draft = commands.add_parser(
         "suggest-ownership",
-        usage="cpp-arch-check --config CONFIG suggest-ownership [--cmake-api DIR] [--output FILE]",
+        usage=(
+            "cpp-arch-check --config CONFIG suggest-ownership [--cmake-api DIR]"
+            " [--output FILE] [--jobs N] [--cache DIR]"
+        ),
         help="draft component and package ownership for undeclared files",
         description=(
             "Print the configuration followed by proposed [components.*] and "
@@ -161,6 +169,24 @@ def main(argv: list[str] | None = None) -> int:
             " never replaced and the configuration, the compilation database and"
             " the report are refused. Paths stay relative to the configuration"
             " directory, so keep the draft beside it"
+        ),
+    )
+    draft.add_argument(
+        "--jobs",
+        type=int,
+        metavar="N",
+        help=(
+            "parse compile entries in N parallel processes; default:"
+            " the smaller of 4 and the CPU count"
+        ),
+    )
+    draft.add_argument(
+        "--cache",
+        type=Path,
+        metavar="DIR",
+        help=(
+            "reuse cached per-entry facts from DIR while every file the entry"
+            " read keeps its size and modification time"
         ),
     )
     options = parser.parse_args(argv)

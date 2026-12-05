@@ -130,6 +130,17 @@ _CXX_SUFFIXES = {
     ".mm",
 }
 _LANGUAGES = {"c": "c", "c-header": "c", "c++": "c++", "c++-header": "c++"}
+# Source suffixes the analyzer accepts, for callers that classify files.
+SOURCE_SUFFIXES = frozenset(_C_SUFFIXES | _CXX_SUFFIXES) - {
+    ".h",
+    ".H",
+    ".hh",
+    ".hpp",
+    ".hxx",
+    ".HXX",
+    ".i",
+    ".ii",
+}
 # Options that consume the following argument, which may therefore be "-x".
 _VALUE_OPTIONS = {
     "-D",
@@ -194,7 +205,9 @@ def input_language(arguments: tuple[str, ...], position: int) -> str | None:
     return None
 
 
-def _analysis_argv(arguments: list[str], resource_dir: Path | None) -> tuple[str, ...]:
+def analysis_arguments(
+    arguments: list[str], resource_dir: Path | None
+) -> tuple[str, ...]:
     if any("\0" in arg for arg in arguments):
         raise ValueError("arguments must be an array of strings")
     if arguments and Path(arguments[0]).name in _WRAPPERS:
@@ -256,7 +269,7 @@ def load_commands(
             excluded += 1
             continue
         try:
-            arguments = _analysis_argv(entry.argv(), resource_dir)
+            arguments = analysis_arguments(entry.argv(), resource_dir)
         except (ValueError, OSError, RuntimeError) as error:
             diagnostics.append(
                 {

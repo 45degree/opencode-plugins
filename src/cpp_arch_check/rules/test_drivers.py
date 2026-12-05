@@ -109,10 +109,8 @@ def _structure(config: Config, results: Results) -> None:
             [],
             "count",
         )
-    expected_directory = (
-        (config.root / options.directory).resolve()
-        if options.directory is not None
-        else None
+    expected_directories = tuple(
+        (config.root / item).resolve() for item in options.directory
     )
     for driver in sorted(config.test_drivers.values(), key=lambda item: item.name):
         if driver.component not in selected:
@@ -123,7 +121,10 @@ def _structure(config: Config, results: Results) -> None:
             if template is not None:
                 expected = (
                     template.replace("{component}", driver.component)
-                    .replace("{package}", config.component_packages.get(driver.component) or "")
+                    .replace(
+                        "{package}",
+                        config.component_packages.get(driver.component) or "",
+                    )
                     .replace("{base}", _component_base(config, driver.component))
                 )
                 if source.name != expected:
@@ -143,31 +144,31 @@ def _structure(config: Config, results: Results) -> None:
                         [],
                         "root",
                     )
-            if not source.name.endswith(options.suffix):
+            if not any(source.name.endswith(suffix) for suffix in options.suffix):
+                expected = " or ".join(options.suffix)
                 results.finding(
                     RULE,
                     driver.component,
                     {"file": str(source)},
-                    f"Test driver {driver.name} must end with {options.suffix}: "
-                    f"{source}.",
+                    f"Test driver {driver.name} must end with {expected}: {source}.",
                     {
                         "driver": driver.name,
-                        "expected_suffix": options.suffix,
+                        "expected_suffix": expected,
                         "file": str(source),
                     },
                     [],
                     "suffix",
                 )
-            if expected_directory is not None and source.parent != expected_directory:
+            if expected_directories and source.parent not in expected_directories:
+                expected = " or ".join(str(item) for item in expected_directories)
                 results.finding(
                     RULE,
                     driver.component,
                     {"file": str(source)},
-                    f"Test driver {driver.name} must reside in "
-                    f"{expected_directory}: {source}.",
+                    f"Test driver {driver.name} must reside in {expected}: {source}.",
                     {
                         "driver": driver.name,
-                        "expected_directory": str(expected_directory),
+                        "expected_directory": expected,
                         "file": str(source),
                     },
                     [],
@@ -467,8 +468,20 @@ def check(
     report = {
         "options": {
             "count": config.test_driver_options.count,
-            "suffix": config.test_driver_options.suffix,
-            "directory": config.test_driver_options.directory,
+            "suffix": (
+                config.test_driver_options.suffix[0]
+                if len(config.test_driver_options.suffix) == 1
+                else list(config.test_driver_options.suffix)
+            ),
+            "directory": (
+                config.test_driver_options.directory[0]
+                if len(config.test_driver_options.directory) == 1
+                else (
+                    list(config.test_driver_options.directory)
+                    if config.test_driver_options.directory
+                    else None
+                )
+            ),
         },
         "drivers": drivers,
     }

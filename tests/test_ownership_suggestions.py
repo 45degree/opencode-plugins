@@ -7,6 +7,7 @@ real process and a real temporary project.
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tomllib
@@ -97,9 +98,10 @@ sources = ["app/main.cpp"]
             {"version", "compile_commands", "output", "checks", "components"},
         )
         # Identifiable candidates carry their provenance.
-        self.assertIn("balpu_parser.cpp <- compile entries 1\n", run.stdout)
         self.assertIn(
-            'include/balpu/balpu_parser.h <- same stem, included as "balpu/balpu_parser.h"\n',
+            "# [balpu_parser] proposed\n"
+            "#   sources: 1 by same-root include\n"
+            "#   compile entries 1\n",
             run.stdout,
         )
         # Read-only: no report, no configuration change.
@@ -150,7 +152,9 @@ sources = ["app/main.cpp"]
                 "sources": ["balpu_parser.cpp"],
             },
         )
-        self.assertIn("balpu_scanner.cpp <- compile entries 2-4\n", run.stdout)
+        self.assertIn(
+            "#   sources: 1 by same-root include\n#   compile entries 2-4\n", run.stdout
+        )
         self.assertIn(
             "# Compilation database build/compile_commands.json: 8 entries"
             " (5 C or C++ sources, 1 excluded, 1 invalid, 1 other files).\n",
@@ -175,9 +179,12 @@ sources = ["app/main.cpp"]
             draft["components"]["balpu_parser"]["headers"],
             ["include/balpu/balpu_parser.h"],
         )
-        self.assertEqual(
-            draft["components"]["balpu_scanner"]["headers"], ["balpu_scanner.h"]
+        scanner = next(
+            table
+            for table in draft["components"].values()
+            if table.get("sources") == ["balpu_scanner.cpp"]
         )
+        self.assertEqual(scanner["headers"], ["balpu_scanner.h"])
         report = self.project.check(commands, 2)
         self.assertEqual(
             report["compilation"]["entries"],
@@ -224,13 +231,15 @@ sources = ["app/main.cpp"]
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertIn("--cmake-api DIR", run.stdout)
         self.assertIn("--output FILE", run.stdout)
+        self.assertIn("--jobs N", run.stdout)
+        self.assertIn("--cache DIR", run.stdout)
 
     def review(self, run):
         """Return the review lines of a draft keyed by path."""
         lines = [
             line
             for line in run.stdout.splitlines()
-            if line.startswith("#   ") and ": " in line and " <- " not in line
+            if re.match(r"^#   .*: [a-z_]+ - ", line)
         ]
         return {line[len("#   ") :].split(": ")[0]: line for line in lines}
 
@@ -270,22 +279,43 @@ sources = ["app/main.cpp"]
         )
         self.assertEqual((run.returncode, run.stderr), (0, ""), run.stderr)
         draft = tomllib.loads(run.stdout)
-        self.assertEqual(list(draft["components"]), ["main"])
-        self.assertIn("# Needs review: these files are not proposed.\n", run.stdout)
+        # Same-stem headers that cannot be told apart leave their source in
+        # the problem list; every project header still gets a component.
+        self.assertEqual(
+            {name: table.get("sources") for name, table in draft["components"].items()},
+            {
+                "main": ["app/main.cpp"],
+                "a_util": ["a/util.cpp"],
+                "b_util": ["b/util.cpp"],
+                "extra_foo": None,
+                "other": None,
+                "root_foo": None,
+            },
+        )
+        self.assertEqual(
+            {
+                name: table["headers"]
+                for name, table in draft["components"].items()
+                if table.get("headers")
+            },
+            {
+                "a_util": ["a/util.h"],
+                "b_util": ["b/util.h"],
+                "extra_foo": ["extra/foo.hpp"],
+                "other": ["include/other.h"],
+                "root_foo": ["foo.h"],
+            },
+        )
+        self.assertIn(
+            "# Needs review: 3 problems remain; these files are not proposed.\n",
+            run.stdout,
+        )
         self.assertEqual(
             self.review(run),
             {
                 "foo.cpp": (
                     "#   foo.cpp: multiple_headers - extra/foo.hpp, foo.h;"
                     " compile entries 1"
-                ),
-                "foo.h": (
-                    "#   foo.h: multiple_headers - candidate for foo.cpp with"
-                    " extra/foo.hpp; compile entries 1"
-                ),
-                "extra/foo.hpp": (
-                    "#   extra/foo.hpp: multiple_headers - candidate for foo.cpp with"
-                    " foo.h; compile entries 1"
                 ),
                 "bar.cpp": (
                     "#   bar.cpp: unpaired_source - includes no header with this stem;"
@@ -295,14 +325,6 @@ sources = ["app/main.cpp"]
                 "orphan.cpp": (
                     "#   orphan.cpp: unpaired_source - includes no header with this"
                     " stem; compile entries 3"
-                ),
-                "a/util.cpp": (
-                    "#   a/util.cpp: name_collision - shares the stem util with"
-                    " b/util.cpp; compile entries 4"
-                ),
-                "b/util.cpp": (
-                    "#   b/util.cpp: name_collision - shares the stem util with"
-                    " a/util.cpp; compile entries 5"
                 ),
             },
         )
@@ -369,15 +391,14 @@ sources = ["third_impl.cpp"]
                     "#   third.h: existing_component - component third is already"
                     " declared; compile entries 2"
                 ),
-                "build/generated/gen.cpp": (
-                    "#   build/generated/gen.cpp: generated - inside the build"
-                    " directory build; compile entries 3"
-                ),
-                "build/generated/gen.h": (
-                    "#   build/generated/gen.h: generated - inside the build"
-                    " directory build; compile entries 3"
-                ),
             },
+        )
+        # Generated files are counted, not listed, and the build directory is
+        # not parsed at all.
+        self.assertIn(
+            "# Ownership scope: 1 generated files, 0 test files,"
+            " 0 system headers excluded.\n",
+            run.stdout,
         )
 
     def cmake_reply(self, source, configurations, targets):
@@ -483,7 +504,7 @@ sources = ["app/main.cpp"]
 """
         )
         for name, contents in {
-            "app/main.cpp": '#include "balpu_parser.h"\n',
+            "app/main.cpp": '#include "balpu_parser.h"\n#include "balpu.h"\n',
             "proj/src/balpu/balpu_scanner.cpp": '#include "balpu_scanner.h"\n',
             "proj/include/balpu/balpu_scanner.h": "#pragma once\n",
             "proj/src/balpu/balpu_parser.cpp": '#include "balpu_parser.h"\n',
@@ -592,9 +613,13 @@ sources = ["app/main.cpp"]
             draft["components"],
             {
                 "main": {"sources": ["app/main.cpp"]},
-                "balpu_scanner": {
-                    "headers": ["proj/include/balpu/balpu_scanner.h"],
-                    "sources": ["proj/src/balpu/balpu_scanner.cpp"],
+                "abs": {
+                    "headers": ["ext/abs.h"],
+                    "sources": ["ext/abs.cpp"],
+                    "package": "extlib",
+                },
+                "balpu": {
+                    "headers": ["proj/include/balpu/balpu.h"],
                     "package": "balpu",
                 },
                 "balpu_parser": {
@@ -602,16 +627,18 @@ sources = ["app/main.cpp"]
                     "sources": ["proj/src/balpu/balpu_parser.cpp"],
                     "package": "balpu",
                 },
-                # CMake lists these files by absolute path; they resolve to the
-                # same files as the database entries.
-                "abs": {
-                    "headers": ["ext/abs.h"],
-                    "sources": ["ext/abs.cpp"],
-                    "package": "extlib",
+                "balpu_scanner": {
+                    "headers": ["proj/include/balpu/balpu_scanner.h"],
+                    "sources": ["proj/src/balpu/balpu_scanner.cpp"],
+                    "package": "balpu",
+                },
+                "shared": {
+                    "headers": ["proj/include/shared.h"],
+                    "sources": ["proj/src/shared.cpp"],
                 },
             },
         )
-        self.assertEqual(draft["packages"], {"balpu": {}, "extlib": {}})
+        self.assertEqual(draft["packages"], {"extlib": {}, "balpu": {}})
         # Allowed dependencies are declared by maintainers, never drafted.
         for table in [*draft["components"].values(), *draft["packages"].values()]:
             self.assertNotIn("allow", table)
@@ -633,13 +660,12 @@ sources = ["app/main.cpp"]
             run.stdout,
         )
         self.assertIn(
-            "#   proj/src/balpu/balpu_scanner.cpp <- compile entries 1;"
-            " target balpu (Debug, Release)\n"
-            "#   proj/include/balpu/balpu_scanner.h <- same stem, included as"
-            ' "balpu_scanner.h", listed in the CMake target; target balpu'
-            " (Debug, Release)\n"
+            "# [balpu_scanner] proposed\n"
+            "#   sources: 1 by same-root include\n"
+            "#   compile entries 1; target balpu (Debug, Release)\n"
             "#   package balpu <- CMake target balpu (STATIC_LIBRARY) defined in"
-            " proj/src/balpu; configurations Debug, Release\n",
+            " proj/src/balpu; configurations Debug, Release\n"
+            "[components.balpu_scanner]\n",
             run.stdout,
         )
         self.assertIn(
@@ -652,41 +678,20 @@ sources = ["app/main.cpp"]
         self.assertEqual(
             self.review(run),
             {
-                "build/generated/gen.cpp": (
-                    "#   build/generated/gen.cpp: generated - marked generated by"
-                    " CMake; inside the build directory build; compile entries 4;"
-                    " target balpu (Debug, Release)"
-                ),
-                "build/generated/gen.h": (
-                    "#   build/generated/gen.h: generated - marked generated by"
-                    " CMake; inside the build directory build; compile entries 4;"
-                    " target balpu (Debug, Release)"
-                ),
-                "proj/include/balpu/balpu.h": (
-                    "#   proj/include/balpu/balpu.h: unpaired_header - no compiled"
-                    " source has this stem; target balpu (Debug, Release)"
-                ),
-                "proj/src/shared.cpp": (
-                    "#   proj/src/shared.cpp: multiple_targets - listed by several"
-                    " CMake targets; compile entries 3; target balpu (Debug),"
-                    " tools (Release)"
-                ),
-                "proj/include/shared.h": (
-                    "#   proj/include/shared.h: unpaired_header - its source"
-                    " proj/src/shared.cpp is not proposed; compile entries 3"
-                ),
                 # A handwritten source whose only same-stem header is
-                # generated stays out as well.
-                "proj/include/genhdr.h": (
-                    "#   proj/include/genhdr.h: generated - marked generated by"
-                    " CMake; compile entries 6; target genlib (Debug, Release)"
-                ),
+                # generated stays in the problem list.
                 "proj/src/genhdr/genhdr.cpp": (
-                    "#   proj/src/genhdr/genhdr.cpp: unpaired_source - its header"
-                    " proj/include/genhdr.h is not proposed; compile entries 6;"
-                    " target genlib (Debug, Release)"
+                    "#   proj/src/genhdr/genhdr.cpp: unpaired_source - includes no"
+                    " header with this stem; same-stem headers on the include path:"
+                    " proj/include/genhdr.h; compile entries 6; target genlib"
+                    " (Debug, Release)"
                 ),
             },
+        )
+        self.assertIn(
+            "# Ownership scope: 3 generated files, 0 test files,"
+            " 0 system headers excluded.\n",
+            run.stdout,
         )
         # The reply beside the database is found on its own; an explicit
         # build directory, API directory or reply directory gives the same draft.
@@ -833,12 +838,19 @@ sources = ["app/main.cpp"]
         self.assertEqual(report["findings"], [])
         self.assertEqual(
             report["checks"]["dependency_graph"]["components"],
-            ["abs", "balpu_parser", "balpu_scanner", "main"],
+            ["abs", "balpu", "balpu_parser", "balpu_scanner", "main", "shared"],
         )
         self.assertTrue(report["checks"]["dependency_graph"]["complete"])
         self.assertEqual(
             report["dependencies"]["observed"]["component"]["levels"]["values"],
-            {"abs": 1, "balpu_scanner": 1, "balpu_parser": 2, "main": 3},
+            {
+                "abs": 1,
+                "balpu": 1,
+                "balpu_scanner": 1,
+                "balpu_parser": 2,
+                "main": 3,
+                "shared": 1,
+            },
         )
         self.assertEqual(
             sorted(report["dependencies"]["observed"]["release_unit"]["nodes"]),
@@ -934,12 +946,19 @@ sources = ["app/main.cpp"]
         # existing package without redefining it.
         self.assertEqual(
             {name: table.get("package") for name, table in draft["components"].items()},
-            {"main": None, "split": None, "grp": None, "join": "balpu"},
+            {
+                "main": None,
+                "split": None,
+                "grp": None,
+                "join": "balpu",
+                "dual": None,
+                "hdr": "a",
+            },
         )
-        self.assertEqual(list(draft["packages"]), ["balpu"])
+        self.assertEqual(list(draft["packages"]), ["balpu", "a"])
         self.assertIn(
-            "#   package not proposed <- split.cpp and include/split.h belong to"
-            " different CMake targets: split_headers, split_src\n",
+            "#   package not proposed <- the component's files belong to different"
+            " CMake targets: split_headers, split_src\n",
             run.stdout,
         )
         self.assertIn(
@@ -948,25 +967,23 @@ sources = ["app/main.cpp"]
             run.stdout,
         )
         self.assertIn(
+            "#   package not proposed <- the component's files belong to different"
+            " CMake targets: a, b\n",
+            run.stdout,
+        )
+        self.assertIn(
             "#   package balpu <- CMake target balpu (STATIC_LIBRARY) defined in"
             " .; configurations Debug (an existing package)\n",
             run.stdout,
         )
+        self.assertIn(
+            "#   package a <- CMake target a (STATIC_LIBRARY) defined in .;"
+            " configurations Debug\n",
+            run.stdout,
+        )
         # The existing package table is the one copied from the configuration.
         self.assertEqual(run.stdout.count("[packages.balpu]"), 1)
-        self.assertEqual(
-            self.review(run),
-            {
-                "include/dual.h": (
-                    "#   include/dual.h: multiple_targets - listed by several CMake"
-                    " targets; target a (Debug), b (Debug)"
-                ),
-                "include/hdr.h": (
-                    "#   include/hdr.h: unpaired_header - no compiled source has"
-                    " this stem; target a (Debug)"
-                ),
-            },
-        )
+        self.assertEqual(self.review(run), {})
 
     def test_paths_outside_the_configuration_directory_stay_absolute(self):
         self.project.write(
@@ -1246,6 +1263,570 @@ sources = ["main.cpp"]
                 else:
                     self.assertEqual(run.returncode, 2)
                     self.assertIn(drafting, run.stderr)
+
+    def test_parse_errors_are_listed_with_their_location(self):
+        self.project.config(
+            """
+[checks.dependency_graph]
+[components.main]
+sources = ["app/main.cpp"]
+"""
+        )
+        self.project.write("app/main.cpp", '#include "missing.h"\n')
+        run = self.suggest([self.project.command("app/main.cpp")])
+        self.assertEqual((run.returncode, run.stderr), (0, ""), run.stderr)
+        self.assertIn("app/main.cpp: clang_diagnostic - line 1, column ", run.stdout)
+        self.assertIn("file not found", run.stdout)
+        self.assertIn(
+            "1 entries parsed, 0 entries reused, 0 entries failed", run.stdout
+        )
+        self.assertNotIn("analysis_failed", run.stdout)
+
+    def test_an_unusable_command_lists_its_source_and_keeps_text_evidence(self):
+        self.project.config("\n")
+        self.project.write("near/a.cpp", '#include "a.h"\n')
+        self.project.write("near/a.h", "#pragma once\n")
+        run = self.suggest([self.project.command("near/a.cpp", driver="nonsense")])
+        self.assertEqual((run.returncode, run.stderr), (0, ""), run.stderr)
+        draft = tomllib.loads(run.stdout)
+        self.assertEqual(
+            draft["components"],
+            {"a": {"headers": ["near/a.h"], "sources": ["near/a.cpp"]}},
+        )
+        self.assertIn(
+            "near/a.cpp: analysis_failed - could not parse the translation unit:"
+            " ValueError: unsupported compiler driver (expected Clang or GCC)",
+            run.stdout,
+        )
+
+    def test_warnings_are_counted_and_not_listed(self):
+        self.project.config("\n")
+        self.project.write("w.cpp", "#warning keep going\n")
+        run = self.suggest([self.project.command("w.cpp")])
+        self.assertEqual((run.returncode, run.stderr), (0, ""), run.stderr)
+        self.assertIn("1 warnings", run.stdout)
+        self.assertNotIn("clang_diagnostic", run.stdout)
+
+    def test_the_jobs_option_keeps_the_draft_identical(self):
+        commands = self.database_only_project()
+        serial = self.suggest(commands, "--jobs", "1")
+        parallel = self.suggest(commands, "--jobs", "2")
+        self.assertEqual((serial.returncode, serial.stderr), (0, ""), serial.stderr)
+        self.assertEqual(
+            (parallel.returncode, parallel.stderr), (0, ""), parallel.stderr
+        )
+        self.assertEqual(serial.stdout, parallel.stdout)
+
+    def test_the_cache_reuses_facts_only_while_the_files_are_unchanged(self):
+        self.project.config("\n")
+        self.project.write("a.cpp", '#include "a.h"\n')
+        self.project.write("a.h", "#pragma once\n\nint f();\n")
+        commands = [self.project.command("a.cpp")]
+        cache = self.root / ".draft-cache"
+        first = self.suggest(commands, "--cache", cache)
+        self.assertEqual((first.returncode, first.stderr), (0, ""), first.stderr)
+        self.assertIn("1 entries parsed, 0 entries reused", first.stdout)
+        second = self.suggest(commands, "--cache", cache)
+        self.assertIn("0 entries parsed, 1 entries reused", second.stdout)
+        self.assertEqual(
+            tomllib.loads(first.stdout)["components"],
+            tomllib.loads(second.stdout)["components"],
+        )
+        # Editing a header the entry read invalidates that entry only.
+        self.project.write("a.h", "#pragma once\n\nint f(int);\n")
+        third = self.suggest(commands, "--cache", cache)
+        self.assertIn("1 entries parsed, 0 entries reused", third.stdout)
+
+    def test_definition_links_group_functions_split_across_sources(self):
+        self.project.config(
+            """
+[checks.dependency_graph]
+[components.main]
+sources = ["app/main.cpp"]
+"""
+        )
+        self.project.write("app/main.cpp", "")
+        self.project.write(
+            "editor/alpha.h", "#pragma once\nint alpha_count();\nint alpha_reset();\n"
+        )
+        # Partition sources that neither include alpha.h nor share its name.
+        self.project.write(
+            "editor/create.cpp",
+            '#include "alpha.h"\nint alpha_count() { return 1; }\n',
+        )
+        self.project.write(
+            "editor/reset.cpp", '#include "alpha.h"\nint alpha_reset() { return 2; }\n'
+        )
+        # A same-root header wins; its extra definitions are noted.
+        self.project.write("editor/extra.h", "#pragma once\nint beta();\n")
+        self.project.write(
+            "editor/extra.cpp", '#include "extra.h"\nint beta() { return 3; }\n'
+        )
+        run = self.suggest(
+            [
+                self.project.command("app/main.cpp"),
+                self.project.command("editor/create.cpp", "-Ieditor"),
+                self.project.command("editor/reset.cpp", "-Ieditor"),
+                self.project.command("editor/extra.cpp", "-Ieditor"),
+            ]
+        )
+        self.assertEqual((run.returncode, run.stderr), (0, ""), run.stderr)
+        draft = tomllib.loads(run.stdout)
+        self.assertEqual(
+            {name: table.get("sources") for name, table in draft["components"].items()},
+            {
+                "main": ["app/main.cpp"],
+                "alpha": ["editor/create.cpp", "editor/reset.cpp"],
+                "extra": ["editor/extra.cpp"],
+            },
+        )
+        self.assertIn(
+            "# [alpha] proposed\n#   sources: 2 by definition link\n", run.stdout
+        )
+        # The extra header received no same-root source of its own.
+        self.assertEqual(draft["components"]["extra"]["headers"], ["editor/extra.h"])
+
+    def test_a_same_root_header_wins_over_extra_definitions(self):
+        self.project.config("\n")
+        self.project.write("proj/a.h", "#pragma once\nint alpha();\n")
+        self.project.write("proj/b.h", "#pragma once\nint beta();\n")
+        self.project.write(
+            "proj/a.cpp",
+            '#include "a.h"\n#include "b.h"\n'
+            "int alpha() { return 1; }\nint beta() { return 2; }\n",
+        )
+        run = self.suggest([self.project.command("proj/a.cpp", "-Iproj")])
+        self.assertEqual((run.returncode, run.stderr), (0, ""), run.stderr)
+        draft = tomllib.loads(run.stdout)
+        self.assertEqual(draft["components"]["a"]["sources"], ["proj/a.cpp"])
+        self.assertIn(
+            "#   also defines entities declared in other headers: proj/a.cpp -> proj/b.h\n",
+            run.stdout,
+        )
+        # b.h is still a header-only component; the violation is the check's job.
+        self.assertEqual(draft["components"]["b"]["headers"], ["proj/b.h"])
+
+    def test_fragments_follow_their_includers_through_chains(self):
+        self.project.config("\n")
+        self.project.write(
+            "proj/a.h",
+            '#pragma once\n#include "a.inl"\n#include "a_part.inl"\nint a_value();\n',
+        )
+        self.project.write("proj/a.inl", '#include "a_part.inl"\n')
+        self.project.write("proj/a_part.inl", "inline int a_helper = 1;\n")
+        self.project.write(
+            "proj/right.cpp", '#include "a.h"\nint a_value() { return 2; }\n'
+        )
+        self.project.write(
+            "proj/b.h", '#pragma once\n#include "b.inl"\nint b_value();\n'
+        )
+        self.project.write("proj/b.inl", "inline int b_helper = 2;\n")
+        self.project.write(
+            "proj/left.cpp", '#include "b.h"\nint b_value() { return 1; }\n'
+        )
+        # One fragment two different components include cannot be placed.
+        self.project.write("proj/shared.inl", "inline int shared_value = 3;\n")
+        self.project.write(
+            "proj/c.h", '#pragma once\n#include "shared.inl"\nint c_value();\n'
+        )
+        self.project.write(
+            "proj/c.cpp", '#include "c.h"\nint c_value() { return 3; }\n'
+        )
+        self.project.write(
+            "proj/d.h", '#pragma once\n#include "shared.inl"\nint d_value();\n'
+        )
+        self.project.write(
+            "proj/d.cpp", '#include "d.h"\nint d_value() { return 4; }\n'
+        )
+        run = self.suggest(
+            [
+                self.project.command("proj/right.cpp", "-Iproj"),
+                self.project.command("proj/left.cpp", "-Iproj"),
+                self.project.command("proj/c.cpp", "-Iproj"),
+                self.project.command("proj/d.cpp", "-Iproj"),
+            ]
+        )
+        self.assertEqual((run.returncode, run.stderr), (0, ""), run.stderr)
+        draft = tomllib.loads(run.stdout)
+        self.assertEqual(
+            draft["components"]["a"]["headers"],
+            ["proj/a.h", "proj/a.inl", "proj/a_part.inl"],
+        )
+        self.assertEqual(
+            draft["components"]["a"]["header_kinds"],
+            {"proj/a.inl": "fragment", "proj/a_part.inl": "fragment"},
+        )
+        self.assertEqual(
+            draft["components"]["b"]["headers"], ["proj/b.h", "proj/b.inl"]
+        )
+        self.assertIn("#   fragment: proj/a.inl <- included by proj/a.h\n", run.stdout)
+        self.assertEqual(
+            self.review(run)["proj/shared.inl"],
+            "#   proj/shared.inl: shared_fragment - included by files of different"
+            " components: proj/c.h, proj/d.h",
+        )
+        # c.h and d.h keep their sources; only the shared fragment is unplaced.
+        self.assertEqual(draft["components"]["c"]["sources"], ["proj/c.cpp"])
+        self.assertEqual(draft["components"]["d"]["sources"], ["proj/d.cpp"])
+
+    def test_a_fragment_no_project_file_includes_is_listed(self):
+        self.project.config(
+            """
+[checks.dependency_graph]
+[components.main]
+sources = ["app/main.cpp"]
+"""
+        )
+        self.project.write("app/main.cpp", "")
+        self.cmake_reply(
+            source=str(self.root),
+            configurations=["Debug"],
+            targets={
+                "lib^1": {
+                    "name": "lib",
+                    "type": "INTERFACE_LIBRARY",
+                    "directory": ".",
+                    "sources": [{"path": "proj/orphan.inl"}],
+                },
+            },
+        )
+        self.project.write("proj/orphan.inl", "inline int orphan = 1;\n")
+        run = self.suggest([self.project.command("app/main.cpp")])
+        self.assertEqual((run.returncode, run.stderr), (0, ""), run.stderr)
+        self.assertIn(
+            "proj/orphan.inl: unpaired_fragment - no project file includes it;"
+            " target lib (Debug)\n",
+            run.stdout,
+        )
+        self.assertNotIn("[components.orphan]", run.stdout)
+
+    def test_fragment_suffixes_add_another_extension(self):
+        # The configured list appends to the default .inl, it does not replace it.
+        self.project.config('fragment_suffixes = [".ipp"]\n')
+        self.project.write(
+            "proj/g.h", '#pragma once\n#include "g.ipp"\n#include "g.inl"\n'
+        )
+        self.project.write("proj/g.ipp", "inline int g_value = 4;\n")
+        self.project.write("proj/g.inl", "inline int g_other = 5;\n")
+        self.project.write("proj/g.cpp", '#include "g.h"\n')
+        run = self.suggest([self.project.command("proj/g.cpp", "-Iproj")])
+        self.assertEqual((run.returncode, run.stderr), (0, ""), run.stderr)
+        draft = tomllib.loads(run.stdout)
+        self.assertEqual(
+            draft["components"]["g"]["headers"],
+            ["proj/g.h", "proj/g.inl", "proj/g.ipp"],
+        )
+        self.assertEqual(
+            draft["components"]["g"]["header_kinds"],
+            {"proj/g.inl": "fragment", "proj/g.ipp": "fragment"},
+        )
+
+    def test_test_files_are_matched_from_the_configuration(self):
+        self.project.config(
+            """
+[checks.test_drivers]
+enabled = false
+suffix = ["_test.cpp", "_test.mm"]
+directory = ["proj/test", "proj/checks"]
+"""
+        )
+        self.project.write("app/main.cpp", "")
+        self.project.write("proj/foo.cpp", '#include "foo.h"\n')
+        self.project.write("proj/foo.h", "#pragma once\n")
+        self.project.write("proj/foo_test.cpp", '#include "foo.h"\n')
+        self.project.write("proj/checks/fixture.cpp", '#include "fixture.h"\n')
+        self.project.write("proj/checks/fixture.h", "#pragma once\n")
+        self.project.write("proj/test/helper.cpp", '#include "helper.h"\n')
+        self.project.write("proj/test/helper.h", "#pragma once\n")
+        run = self.suggest(
+            [
+                self.project.command("app/main.cpp"),
+                self.project.command("proj/foo.cpp", "-Iproj"),
+                self.project.command("proj/foo_test.cpp", "-Iproj"),
+                self.project.command("proj/checks/fixture.cpp", "-Iproj/checks"),
+                self.project.command("proj/test/helper.cpp", "-Iproj/test"),
+            ]
+        )
+        self.assertEqual((run.returncode, run.stderr), (0, ""), run.stderr)
+        draft = tomllib.loads(run.stdout)
+        self.assertEqual(list(draft["components"]), ["foo"])
+        # Three sources and the two headers in the test directories are all
+        # outside the draft's scope.
+        self.assertIn(
+            "# Ownership scope: 0 generated files, 5 test files,"
+            " 0 system headers excluded.\n",
+            run.stdout,
+        )
+        self.assertIn("# Ownership parsing: 2 entries parsed,", run.stdout)
+
+    def test_system_and_build_headers_are_not_project_files(self):
+        self.project.config("\n")
+        self.project.write("app/main.cpp", '#include "sys.h"\n#include "vendored.h"\n')
+        self.project.write("build/third_party/vendored.h", "#pragma once\n")
+        self.project.write("system/sys.h", "#pragma once\n")
+        run = self.suggest(
+            [
+                self.project.command(
+                    "app/main.cpp",
+                    "-isystem",
+                    self.project.path("system"),
+                    "-Ibuild/third_party",
+                )
+            ]
+        )
+        self.assertEqual((run.returncode, run.stderr), (0, ""), run.stderr)
+        draft = tomllib.loads(run.stdout)
+        # Without another project file the draft has no component at all.
+        self.assertEqual(draft.get("components", {}), {})
+        self.assertIn(
+            "# Ownership scope: 0 generated files, 0 test files,"
+            " 1 system headers excluded.\n",
+            run.stdout,
+        )
+        self.assertIn(
+            "#   app/main.cpp: unpaired_source - includes no header with this stem",
+            run.stdout,
+        )
+
+    def test_objective_cxx_sources_take_part(self):
+        self.project.config("\n")
+        self.project.write("app/main.cpp", "")
+        self.project.write("proj/metal.mm", '#include "metal.h"\n')
+        self.project.write("proj/metal.h", "#pragma once\n")
+        run = self.suggest(
+            [
+                self.project.command("app/main.cpp"),
+                self.project.command(
+                    "proj/metal.mm", "-Iproj", "-x", "objective-c++", driver="clang++"
+                ),
+            ]
+        )
+        self.assertEqual((run.returncode, run.stderr), (0, ""), run.stderr)
+        # Objective-C++ is a source language, not an "other file": the entry
+        # counts as a source even where libclang cannot parse it.
+        self.assertIn("0 other files", run.stdout)
+        self.assertIn(
+            "# [metal] proposed\n"
+            "#   sources: 1 by same-root include\n"
+            "#   compile entries 1\n"
+            "[components.metal]\n"
+            'headers = ["proj/metal.h"]\n'
+            'sources = ["proj/metal.mm"]\n',
+            run.stdout,
+        )
+
+    def test_parse_problems_come_before_ownership_problems(self):
+        self.project.config(
+            """
+[checks.dependency_graph]
+[components.main]
+sources = ["app/main.cpp"]
+"""
+        )
+        self.project.write("app/main.cpp", '#include "missing.h"\n')
+        self.project.write("orphan.cpp", "int token;\n")
+        run = self.suggest(
+            [self.project.command("app/main.cpp"), self.project.command("orphan.cpp")]
+        )
+        self.assertEqual((run.returncode, run.stderr), (0, ""), run.stderr)
+        lines = run.stdout.splitlines()
+        diagnostic = next(
+            index for index, line in enumerate(lines) if "clang_diagnostic" in line
+        )
+        ownership = next(
+            index for index, line in enumerate(lines) if "unpaired_source" in line
+        )
+        self.assertLess(diagnostic, ownership)
+        self.assertIn("# Needs review: 2 problems remain", run.stdout)
+        self.assertNotIn("how to fix", run.stdout)
+
+    def test_the_header_both_included_and_defined_wins_over_its_twin(self):
+        self.project.config("\n")
+        # foo.h pulls in extra/foo.hpp, so foo.cpp sees both declarations but
+        # includes only its own header directly.
+        self.project.write(
+            "proj/foo.h", '#pragma once\n#include "../extra/foo.hpp"\nint alpha();\n'
+        )
+        self.project.write("extra/foo.hpp", "#pragma once\nint beta();\n")
+        self.project.write(
+            "proj/foo.cpp",
+            '#include "foo.h"\nint alpha() { return 1; }\nint beta() { return 2; }\n',
+        )
+        run = self.suggest([self.project.command("proj/foo.cpp", "-Iproj")])
+        self.assertEqual((run.returncode, run.stderr), (0, ""), run.stderr)
+        draft = tomllib.loads(run.stdout)
+        self.assertEqual(draft["components"]["proj_foo"]["sources"], ["proj/foo.cpp"])
+        self.assertNotIn("multiple_headers", run.stdout)
+        self.assertIn(
+            "#   also defines entities declared in other headers: proj/foo.cpp ->"
+            " extra/foo.hpp\n",
+            run.stdout,
+        )
+        self.assertIn(
+            "root name foo is shared by extra/foo.hpp, proj/foo.h",
+            run.stdout,
+        )
+
+    def test_a_fragment_with_an_unresolved_includer_is_listed_not_proposed(self):
+        self.project.config("\n")
+        self.project.write(
+            "proj/a.h", '#pragma once\n#include "a.inl"\nint a_value();\n'
+        )
+        self.project.write("proj/a.inl", "inline int a_helper = 1;\n")
+        self.project.write("proj/a.cpp", '#include "a.h"\nint a_value() { return 1; }\n')
+        self.project.write("proj/orphan.cpp", '#include "a.inl"\n')
+        run = self.suggest(
+            [
+                self.project.command("proj/a.cpp", "-Iproj"),
+                self.project.command("proj/orphan.cpp", "-Iproj"),
+            ]
+        )
+        self.assertEqual((run.returncode, run.stderr), (0, ""), run.stderr)
+        draft = tomllib.loads(run.stdout)
+        self.assertEqual(draft["components"]["a"]["headers"], ["proj/a.h"])
+        self.assertIn("proj/a.inl: unpaired_fragment", run.stdout)
+        self.assertIn("proj/orphan.cpp: unpaired_source", run.stdout)
+
+    def test_identical_compile_commands_are_parsed_once(self):
+        self.project.config("\n")
+        self.project.write("a.cpp", '#include "a.h"\nint a_value() { return 1; }\n')
+        self.project.write("a.h", "#pragma once\nint a_value();\n")
+        command = self.project.command("a.cpp")
+        run = self.suggest([command, command])
+        self.assertEqual((run.returncode, run.stderr), (0, ""), run.stderr)
+        self.assertIn("1 entries parsed, 0 entries reused, 0 entries failed", run.stdout)
+        # Both entries still show up as provenance for the one parse.
+        self.assertIn("compile entries 0-1", run.stdout)
+
+    def test_upper_case_header_suffix_is_not_a_source(self):
+        self.project.config("\n")
+        self.project.write("proj/x.HXX", "#pragma once\n")
+        run = self.suggest([self.project.command("proj/x.HXX")])
+        self.assertEqual((run.returncode, run.stderr), (0, ""), run.stderr)
+        self.assertIn("1 other files", run.stdout)
+        self.assertEqual(tomllib.loads(run.stdout).get("components", {}), {})
+
+    def test_a_defaulted_template_member_counts_as_a_definition(self):
+        self.project.config("\n")
+        self.project.write(
+            "proj/w.h", "#pragma once\ntemplate <class T> struct W { W(); };\n"
+        )
+        self.project.write(
+            "proj/w_impl.cpp",
+            '#include "w.h"\ntemplate <class T> W<T>::W() = default;\n',
+        )
+        run = self.suggest([self.project.command("proj/w_impl.cpp", "-Iproj")])
+        self.assertEqual((run.returncode, run.stderr), (0, ""), run.stderr)
+        draft = tomllib.loads(run.stdout)
+        self.assertEqual(draft["components"]["w"]["sources"], ["proj/w_impl.cpp"])
+        self.assertIn("#   sources: 1 by definition link\n", run.stdout)
+
+    def test_a_disabled_include_is_not_evidence(self):
+        self.project.config("\n")
+        self.project.write("proj/a.cpp", '#if 0\n#include "a.h"\n#endif\nint token;\n')
+        self.project.write("proj/a.h", "#pragma once\n")
+        run = self.suggest([self.project.command("proj/a.cpp", "-Iproj")])
+        self.assertEqual((run.returncode, run.stderr), (0, ""), run.stderr)
+        self.assertEqual(tomllib.loads(run.stdout).get("components", {}), {})
+        self.assertIn("proj/a.cpp: unpaired_source", run.stdout)
+
+    def test_a_definition_seen_through_another_header_is_labelled_as_one(self):
+        self.project.config("\n")
+        self.project.write("proj/target.h", "#pragma once\nint alpha();\n")
+        self.project.write("proj/wrapper.h", '#pragma once\n#include "target.h"\n')
+        self.project.write(
+            "proj/impl.cpp", '#include "wrapper.h"\nint alpha() { return 1; }\n'
+        )
+        run = self.suggest([self.project.command("proj/impl.cpp", "-Iproj")])
+        self.assertEqual((run.returncode, run.stderr), (0, ""), run.stderr)
+        self.assertIn("# [target] proposed\n#   sources: 1 by definition link\n", run.stdout)
+        self.assertNotIn("by same-root include", run.stdout)
+
+    def test_diagnostics_on_test_files_stay_out_of_the_problem_list(self):
+        self.project.config(
+            """
+[checks.test_drivers]
+enabled = false
+directory = ["proj/test"]
+[components.main]
+sources = ["app/main.cpp"]
+"""
+        )
+        self.project.write("app/main.cpp", '#include "broken.h"\n')
+        self.project.write("proj/test/broken.h", '#pragma once\n#include "missing.h"\n')
+        run = self.suggest([self.project.command("app/main.cpp", "-Iproj/test")])
+        self.assertEqual((run.returncode, run.stderr), (0, ""), run.stderr)
+        self.assertNotIn("clang_diagnostic", run.stdout)
+        self.assertIn("nothing was left out", run.stdout)
+        self.assertIn("1 test files", run.stdout)
+
+    def test_a_fragment_in_another_target_blocks_the_package(self):
+        root = str(self.root)
+        self.project.config(
+            """
+[checks.dependency_graph]
+[components.main]
+sources = ["app/main.cpp"]
+"""
+        )
+        self.project.write("app/main.cpp", "")
+        self.project.write("proj/a.h", '#pragma once\n#include "a.inl"\nint a_value();\n')
+        self.project.write("proj/a.inl", "inline int a_helper = 1;\n")
+        self.project.write("proj/a.cpp", '#include "a.h"\nint a_value() { return 1; }\n')
+        self.cmake_reply(
+            source=root,
+            configurations=["Debug"],
+            targets={
+                "pkg^1": {
+                    "name": "pkg",
+                    "type": "STATIC_LIBRARY",
+                    "directory": ".",
+                    "sources": [
+                        {"path": "proj/a.h"},
+                        {"path": "proj/a.cpp", "compiled": True},
+                    ],
+                },
+                "extra^1": {
+                    "name": "extra",
+                    "type": "INTERFACE_LIBRARY",
+                    "directory": ".",
+                    "sources": [{"path": "proj/a.inl"}],
+                },
+            },
+        )
+        run = self.suggest(
+            [
+                self.project.command("app/main.cpp"),
+                self.project.command("proj/a.cpp", "-Iproj"),
+            ]
+        )
+        self.assertEqual((run.returncode, run.stderr), (0, ""), run.stderr)
+        draft = tomllib.loads(run.stdout)
+        self.assertNotIn("package", draft["components"]["a"])
+        self.assertIn(
+            "package not proposed <- the component's files belong to different"
+            " CMake targets: extra, pkg\n",
+            run.stdout,
+        )
+
+    def test_a_rerun_reports_only_the_problems_that_remain(self):
+        self.project.config(
+            """
+[checks.dependency_graph]
+[components.main]
+sources = ["app/main.cpp"]
+"""
+        )
+        self.project.write("app/main.cpp", '#include "missing.h"\n')
+        first = self.suggest([self.project.command("app/main.cpp")])
+        self.assertEqual((first.returncode, first.stderr), (0, ""), first.stderr)
+        self.assertIn("1 problems remain", first.stdout)
+        self.assertIn("missing.h", first.stdout)
+        self.project.write("app/main.cpp", "int main() { return 0; }\n")
+        second = self.suggest([self.project.command("app/main.cpp")])
+        self.assertEqual((second.returncode, second.stderr), (0, ""), second.stderr)
+        self.assertIn("nothing was left out", second.stdout)
+        self.assertNotIn("missing.h", second.stdout)
 
 
 if __name__ == "__main__":

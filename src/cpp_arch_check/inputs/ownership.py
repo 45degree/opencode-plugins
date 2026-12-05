@@ -5,6 +5,11 @@ packages for compiled sources whose ownership is unambiguous. It reads the
 compilation database, an existing CMake File API reply and the compiled
 sources themselves. It never runs a build, never writes a CMake query and
 never proposes allowed dependencies.
+
+Drafting runs in three stages. Collection reads the database, the CMake reply
+and the declared ownership. Synthesis judges the candidate headers of every
+compiled source, each claim carrying named evidence. Rendering turns the
+outcome into the configuration text.
 """
 
 from dataclasses import dataclass, field
@@ -13,11 +18,11 @@ from pathlib import Path
 import re
 import tomllib
 
-from .compilation import InvalidEntry, read_entries
+from ..evidence.draft_facts import DraftFacts, collect as collect_draft_facts
+from .compilation import InvalidEntry, SOURCE_SUFFIXES, read_entries
 from .config import Config, resolve_path
 
 
-SOURCE_EXTENSIONS = {".c", ".C", ".cc", ".cpp", ".cxx", ".c++"}
 HEADER_EXTENSIONS = {".h", ".hh", ".hpp", ".hxx"}
 _QUOTE_OPTIONS = ("-iquote",)
 _SEARCH_OPTIONS = ("-I",)
@@ -42,12 +47,23 @@ class SourceFacts:
 
 
 @dataclass
+class CompileTask:
+    """One accepted database entry, kept for the compiler fact collection."""
+
+    index: int
+    source: Path
+    directory: Path
+    arguments: tuple[str, ...] | None
+
+
+@dataclass
 class DatabaseFacts:
     total: int
     excluded: int = 0
     invalid: int = 0
     unsupported: int = 0
     sources: dict[Path, SourceFacts] = field(default_factory=dict)
+    tasks: list[CompileTask] = field(default_factory=list)
 
 
 @dataclass
@@ -108,7 +124,7 @@ def _database(config: Config) -> DatabaseFacts:
             facts.invalid += 1
         elif config.excluded(entry.source):
             facts.excluded += 1
-        elif entry.source.suffix not in SOURCE_EXTENSIONS:
+        elif entry.source.suffix not in SOURCE_SUFFIXES:
             facts.unsupported += 1
         else:
             record = facts.sources.setdefault(entry.source, SourceFacts())
@@ -118,12 +134,20 @@ def _database(config: Config) -> DatabaseFacts:
             except ValueError:
                 # The source alone can still yield a suggestion, for example
                 # from an existing CMake reply or a neighboring header.
+                facts.tasks.append(
+                    CompileTask(entry.index, entry.source, entry.directory, None)
+                )
                 continue
             record.quote_dirs.update(
                 _directories(arguments, _QUOTE_OPTIONS, entry.directory)
             )
             record.search_dirs.update(
                 _directories(arguments, _SEARCH_OPTIONS, entry.directory)
+            )
+            facts.tasks.append(
+                CompileTask(
+                    entry.index, entry.source, entry.directory, tuple(arguments)
+                )
             )
     return facts
 
@@ -423,7 +447,64 @@ def _entries(indices) -> str:
 
 
 @dataclass
-class Review:
+class DraftInputs:
+    """Everything the draft reads before any ownership is judged."""
+
+    config: Config
+    text: str
+    base: Path
+    database: DatabaseFacts
+    cmake: CMakeFacts | None
+    cmake_note: str
+    declared: dict[Path, str]
+    components: set[str]
+    groups: set[str]
+    listed: dict[Path, ListedFile]
+    build_dirs: set[Path]
+    facts: DraftFacts
+
+
+def _test_source(path: Path, config: Config) -> bool:
+    """Whether the configured conventions make the file a test file."""
+    options = config.test_driver_options
+    if any(path.name.endswith(suffix) for suffix in options.suffix):
+        return True
+    return any(
+        path.is_relative_to((config.root / item).resolve())
+        for item in options.directory
+    )
+
+
+def _collect(config_file, text, config, cmake_api, jobs=1, cache=None) -> DraftInputs:
+    """Read the database, the CMake reply, the declarations and the compiler facts."""
+    database = _database(config)
+    cmake, cmake_note = _cmake(config, cmake_api)
+    build_dirs = {config.database.parent} | ({cmake.build} if cmake else set())
+    tasks = [
+        (task.index, task.source, task.directory, task.arguments)
+        for task in database.tasks
+        if not any(task.source.is_relative_to(directory) for directory in build_dirs)
+        and not _test_source(task.source, config)
+    ]
+    facts = collect_draft_facts(tasks, jobs=jobs, cache=cache)
+    return DraftInputs(
+        config=config,
+        text=text,
+        base=config_file.parent,
+        database=database,
+        cmake=cmake,
+        cmake_note=cmake_note,
+        declared=config.headers | config.sources,
+        components=set(config.components),
+        groups=set(config.release_units) - set(config.packages),
+        listed=cmake.files if cmake else {},
+        build_dirs=build_dirs,
+        facts=facts,
+    )
+
+
+@dataclass
+class Problem:
     """A file that is listed for a human instead of being proposed."""
 
     path: Path
@@ -432,65 +513,86 @@ class Review:
     provenance: list[str] = field(default_factory=list)
 
 
+@dataclass(frozen=True)
+class PackageNote:
+    """Why a package was not proposed for a computed component."""
+
+    kind: str
+    targets: tuple[str, ...]
+
+
 @dataclass
 class Proposal:
-    """One single-header component with the comment lines that justify it."""
+    """One computed component and the facts that justify it."""
 
     name: str
     header: Path
-    source: Path
-    comments: list[str]
+    sources: tuple[Path, ...] = ()
+    fragments: tuple[Path, ...] = ()
+    definition_sources: int = 0
+    same_root_sources: int = 0
+    also: tuple[tuple[Path, tuple[Path, ...]], ...] = ()
+    fragment_includers: tuple[tuple[Path, Path], ...] = ()
+    header_only: bool = False
+    root_name: str = ""
+    shared_root: tuple[Path, ...] = ()
+    entries: tuple[int, ...] = ()
+    targets: tuple[tuple[str, tuple[str, ...]], ...] = ()
     package: str | None = None
+    package_description: str = ""
+    package_note: PackageNote | None = None
 
 
 @dataclass
-class _Candidate:
-    """The compiled sources and the same-stem headers that share one stem."""
+class DraftOutcome:
+    """What synthesis decided: what to propose and what to list."""
 
-    stem: str
-    sources: list[Path]
-    found: dict[Path, str]
-    source: Path | None
-    entries: tuple = ()
-
-    @property
-    def files(self) -> list[Path]:
-        return [self.source, *self.found] if self.source else list(self.found)
+    problems: list[Problem]
+    proposals: list[Proposal]
+    packages: dict[str, str]
+    generated: int = 0
+    tests: int = 0
+    system: int = 0
 
 
-def draft_ownership(
-    config_file: Path, text: str, config: Config, cmake_api: Path | None = None
-) -> str:
-    """Return the configuration text followed by proposed ownership."""
-    return _Draft(config_file, text, config, cmake_api).build()
+_SANITISE = re.compile(r"[^0-9A-Za-z_]")
 
 
-class _Draft:
-    """Proposals and review items for one configuration and build tree."""
+class _Synthesis:
+    """Judge the sources, fragments and headers of one build tree."""
 
-    def __init__(self, config_file, text, config, cmake_api):
-        self.config = config
-        self.text = text
-        self.base = config_file.parent
-        self.database = _database(config)
-        self.cmake, self.cmake_note = _cmake(config, cmake_api)
-        self.declared = config.headers | config.sources
-        self.components = set(config.components)
-        self.groups = set(config.release_units) - set(config.packages)
-        self.listed = self.cmake.files if self.cmake else {}
-        self.build_dirs = {config.database.parent} | (
-            {self.cmake.build} if self.cmake else set()
-        )
-        self.review: list[Review] = []
+    def __init__(self, inputs: DraftInputs):
+        self.config = inputs.config
+        self.base = inputs.base
+        self.database = inputs.database
+        self.cmake = inputs.cmake
+        self.listed = inputs.listed
+        self.build_dirs = inputs.build_dirs
+        self.declared = inputs.declared
+        self.components = inputs.components
+        self.groups = inputs.groups
+        self.facts = inputs.facts
+        self.problems: list[Problem] = []
         self.proposals: list[Proposal] = []
         self.packages: dict[str, str] = {}
+        self.sources: set[Path] = set()
+        self.headers: set[Path] = set()
+        self.fragments: set[Path] = set()
+        self.test_files: set[Path] = set()
+        self.generated_files: set[Path] = set()
+        self.system_files: set[Path] = set()
+        self.owner: dict[Path, Path] = {}
+        self.deciding: dict[Path, str] = {}
+        self.also: dict[Path, set[Path]] = {}
+        self.fragment_owner: dict[Path, Path] = {}
+        self.fragment_includer: dict[Path, Path] = {}
 
     # Where a file was seen.
 
     def show(self, path):
         return _display(path, self.base)
 
-    def owners(self, path):
+    def listed_targets(self, path):
         return self.listed[path].targets if path in self.listed else {}
 
     def provenance(self, path, entries=()):
@@ -499,7 +601,7 @@ class _Draft:
         if entries:
             parts.append(f"compile entries {_entries(entries)}")
         targets = sorted(
-            self.owners(path).items(), key=lambda item: self.cmake.targets[item[0]].name
+            self.listed_targets(path).items(), key=lambda item: self.cmake.targets[item[0]].name
         )
         if targets:
             parts.append(
@@ -522,326 +624,623 @@ class _Draft:
         )
 
     def note(self, path, code, detail, entries=()):
-        self.review.append(Review(path, code, detail, self.provenance(path, entries)))
-
-    def generated(self, path):
-        reasons = []
-        if path in self.listed and self.listed[path].generated:
-            reasons.append("marked generated by CMake")
-        reasons.extend(
-            f"inside the build directory {self.show(directory)}"
-            for directory in sorted(self.build_dirs)
-            if path.is_relative_to(directory)
-        )
-        return "; ".join(reasons)
-
-    def several_targets(self, path):
-        return len(self.owners(path)) > 1
-
-    # One stem at a time.
-
-    def build(self) -> str:
-        stems: dict[str, list[Path]] = {}
-        for source in self.database.sources:
-            stems.setdefault(source.stem, []).append(source)
-        headers: dict[str, list[Path]] = {}
-        for path in self.listed:
-            if path.suffix in HEADER_EXTENSIONS:
-                headers.setdefault(path.stem, []).append(path)
-        for stem in sorted(stems.keys() | headers.keys()):
-            self._consider(
-                self._candidate(stem, stems.get(stem, []), headers.get(stem, []))
-            )
-        self.review.sort(key=lambda item: str(item.path))
-        draft = self._render()
-        _verify(draft, self.proposals, self.packages)
-        return draft
-
-    def _candidate(self, stem, sources, headers) -> _Candidate:
-        source = sorted(sources)[0] if len(sources) == 1 else None
-        facts = self.database.sources.get(source)
-        # Every same-stem header the inputs name: listed by CMake, included
-        # by the source, or both.
-        parts: dict[Path, list[str]] = {}
-        for path in sorted(headers):
-            parts.setdefault(path, []).append("listed in the CMake target")
-        if source is not None:
-            for path, target in _pair(source, facts, self.config).items():
-                parts.setdefault(path, []).insert(0, f'included as "{target}"')
-        found = {
-            path: "same stem, " + ", ".join(found_parts)
-            for path, found_parts in parts.items()
-        }
-        return _Candidate(
-            stem, sorted(sources), found, source, tuple(facts.entries) if facts else ()
+        self.problems.append(
+            Problem(path, code, detail, self.provenance(path, entries))
         )
 
-    def _consider(self, candidate: _Candidate) -> None:
-        """Decide one stem; each branch accounts for every file it names."""
-        if len(candidate.sources) > 1:
-            self._collision(candidate)
-        elif candidate.source is None:
-            self._header_only(candidate)
-        elif candidate.source in self.declared:
-            self._declared_source(candidate)
-        elif any(path in self.declared for path in candidate.found):
-            self._declared_header(candidate)
-        elif candidate.stem in self.components:
-            self._existing_component(candidate)
-        elif not self._dropped(candidate):
-            if len(candidate.found) > 1:
-                self._multiple_headers(candidate)
-            elif not candidate.found:
-                self._unpaired(candidate)
-            else:
-                self._propose(candidate)
+    def is_test(self, path: Path) -> bool:
+        return _test_source(path, self.config)
 
-    def _collision(self, candidate: _Candidate) -> None:
-        # The book requires unique file names; which file owns the stem is a
-        # decision for the maintainers.
-        sources, stem = candidate.sources, candidate.stem
-        for path in sources:
-            if path not in self.declared:
-                self.note(
-                    path,
-                    "name_collision",
-                    f"shares the stem {stem} with"
-                    f" {', '.join(self.show(p) for p in sources if p != path)}",
-                    self.database.sources[path].entries,
-                )
-        names = ", ".join(self.show(path) for path in sources)
-        for path in candidate.found:
-            if path not in self.declared:
-                self.note(
-                    path,
-                    "name_collision",
-                    f"several sources share the stem {stem}: {names}",
-                )
+    def in_build_directory(self, path: Path) -> bool:
+        return any(path.is_relative_to(directory) for directory in self.build_dirs)
 
-    def _header_only(self, candidate: _Candidate) -> None:
-        # Only CMake lists these headers: a header-only component or a second
-        # header of some component, which is not for the tool to decide.
-        for path in candidate.found:
-            if path in self.declared:
+    # The files the draft judges.
+
+    def _scope(self) -> None:
+        compiled = set(self.database.sources)
+        self.system_files = set(self.facts.system)
+        self.generated_files = {
+            path for path in compiled if self.in_build_directory(path)
+        } | {path for path, listed in self.listed.items() if listed.generated}
+        observed = set(compiled) | set(self.listed)
+        parsed = {entry.source for entry in self.facts.entries if entry.ok}
+        for source in compiled - parsed:
+            facts = self.database.sources.get(source)
+            if facts is not None:
+                observed.update(_pair(source, facts, self.config))
+        for includer, included in self.facts.includes:
+            observed.update((includer, included))
+        for definition, declaration in self.facts.links:
+            observed.update((definition, declaration))
+        allowed = set()
+        for path in observed:
+            if path in self.generated_files:
                 continue
-            detail = self.generated(path)
-            if detail:
-                self.note(path, "generated", detail)
-            elif self.several_targets(path):
-                self.note(path, "multiple_targets", "listed by several CMake targets")
-            elif candidate.stem in self.components:
-                self.note(
-                    path,
-                    "existing_component",
-                    f"component {candidate.stem} is already declared",
-                )
+            if self.config.excluded(path):
+                continue
+            if self.in_build_directory(path):
+                continue
+            if path in self.system_files:
+                continue
+            if self.is_test(path):
+                self.test_files.add(path)
+                continue
+            allowed.add(path)
+        self.sources = {path for path in allowed if path in compiled}
+        self.headers = {path for path in allowed if path.suffix in HEADER_EXTENSIONS}
+        fragments = set(self.config.fragment_suffixes)
+        self.fragments = {path for path in allowed if path.suffix in fragments}
+
+    # Which header each source owns.
+
+    def _claims(self):
+        same_root: dict[Path, set[Path]] = {}
+        definition: dict[Path, set[Path]] = {}
+        parsed = {entry.source for entry in self.facts.entries if entry.ok}
+        includes: dict[Path, set[Path]] = {}
+        for includer, included in self.facts.includes:
+            includes.setdefault(includer, set()).add(included)
+        for source in self.sources:
+            if source in parsed:
+                candidates = includes.get(source, set())
             else:
-                self.note(path, "unpaired_header", "no compiled source has this stem")
+                facts = self.database.sources.get(source)
+                candidates = set(_pair(source, facts, self.config)) if facts else set()
+            for header in candidates:
+                if header in self.headers and header.stem == source.stem:
+                    same_root.setdefault(source, set()).add(header)
+        for definition_file, header in self.facts.links:
+            if definition_file in self.sources and header in self.headers:
+                definition.setdefault(definition_file, set()).add(header)
+        return same_root, definition
 
-    def _declared_source(self, candidate: _Candidate) -> None:
-        # Declared sources keep their component; the header they include
-        # would have to be added there by hand.
-        source = candidate.source
-        for path in candidate.found:
-            if path not in self.declared:
+    def _decide(self, same_root, definition) -> None:
+        for source in sorted(self.sources):
+            entries = self.database.sources[source].entries
+            candidates = same_root.get(source, set()) | definition.get(source, set())
+            if source in self.declared:
+                for header in sorted(candidates):
+                    if header not in self.declared:
+                        self.note(
+                            header,
+                            "existing_component",
+                            f"pairs with {self.show(source)}, which is declared in"
+                            f" component {self.declared[source]}",
+                            entries,
+                        )
+                continue
+            known = sorted(path for path in candidates if path in self.declared)
+            if known:
+                header, owner = known[0], self.declared[known[0]]
                 self.note(
-                    path,
+                    source,
                     "existing_component",
-                    f"pairs with {self.show(source)}, which is declared in"
-                    f" component {self.declared[source]}",
-                    candidate.entries,
+                    f"pairs with {self.show(header)}, which is declared in"
+                    f" component {owner}",
+                    entries,
                 )
+                for other in sorted(candidates - {header} - set(self.declared)):
+                    self.note(
+                        other,
+                        "existing_component",
+                        f"also pairs with {self.show(source)}; {self.show(header)} is"
+                        f" declared in component {owner}",
+                        entries,
+                    )
+                continue
+            rooted = {header for header in candidates if header.stem == source.stem}
+            both = rooted & same_root.get(source, set()) & definition.get(source, set())
+            if len(both) == 1:
+                # Include and definition agree on one same-root header.
+                header = next(iter(both))
+                if header.stem in self.components:
+                    self._named_component(source, header, entries)
+                    continue
+                self.owner[source] = header
+                self.deciding[source] = "same_root"
+                self._record_extra(source, definition.get(source, set()), header)
+                continue
+            if len(rooted) == 1:
+                header = next(iter(rooted))
+                if header.stem in self.components:
+                    self._named_component(source, header, entries)
+                    continue
+                self.owner[source] = header
+                self.deciding[source] = "same_root"
+                self._record_extra(source, definition.get(source, set()), header)
+                continue
+            if rooted:
+                self.note(
+                    source,
+                    "multiple_headers",
+                    ", ".join(sorted(self.show(path) for path in rooted)),
+                    entries,
+                )
+                continue
+            linked = definition.get(source, set())
+            if len(linked) == 1:
+                header = next(iter(linked))
+                if header.stem in self.components:
+                    self._named_component(source, header, entries)
+                    continue
+                self.owner[source] = header
+                self.deciding[source] = "definition"
+                self._record_extra(source, linked, header)
+                continue
+            if linked:
+                self.note(
+                    source,
+                    "multiple_headers",
+                    ", ".join(sorted(self.show(path) for path in linked)),
+                    entries,
+                )
+                continue
+            detail = "includes no header with this stem"
+            hints = _hints(source, self.database.sources[source], self.config)
+            if hints:
+                detail += "; same-stem headers on the include path: " + ", ".join(
+                    self.show(path) for path in hints
+                )
+            self.note(source, "unpaired_source", detail, entries)
 
-    def _declared_header(self, candidate: _Candidate) -> None:
-        source = candidate.source
-        known = next(path for path in candidate.found if path in self.declared)
-        owner = self.declared[known]
+    def _named_component(self, source: Path, header: Path, entries) -> None:
+        name = header.stem
         self.note(
             source,
             "existing_component",
-            f"pairs with {self.show(known)}, which is declared in component {owner}",
-            candidate.entries,
+            f"component {name} is already declared",
+            entries,
         )
-        for path in candidate.found:
-            if path not in self.declared:
+        self.note(
+            header,
+            "existing_component",
+            f"component {name} is already declared",
+            entries,
+        )
+
+    def _record_extra(self, source: Path, linked, header: Path) -> None:
+        extra = {path for path in linked if path != header}
+        if extra:
+            self.also[source] = extra
+
+    # Which component each fragment belongs to.
+
+    def _fragments(self) -> None:
+        includers: dict[Path, set[Path]] = {}
+        inside = self.sources | self.headers | self.fragments
+        for includer, included in self.facts.includes:
+            if included in self.fragments and includer in inside:
+                includers.setdefault(included, set()).add(includer)
+
+        def owner_of(includer: Path):
+            if includer in self.owner:
+                return self.owner[includer]
+            if includer in self.headers:
+                return includer
+            return self.fragment_owner.get(includer)
+
+        # A fragment belongs to its includer's component; a chain resolves once
+        # the fragment below it is placed.
+        changed = True
+        while changed:
+            changed = False
+            for fragment in sorted(self.fragments):
+                if fragment in self.fragment_owner:
+                    continue
+                owners = {owner_of(includer) for includer in includers.get(fragment, ())}
+                owners.discard(None)
+                if len(owners) == 1:
+                    self.fragment_owner[fragment] = next(iter(owners))
+                    changed = True
+        for fragment in sorted(self.fragments):
+            owners = {owner_of(includer) for includer in includers.get(fragment, ())}
+            owners.discard(None)
+            unresolved = sorted(
+                includer
+                for includer in includers.get(fragment, ())
+                if owner_of(includer) is None
+            )
+            if fragment not in includers:
+                self.note(fragment, "unpaired_fragment", "no project file includes it")
+            elif unresolved:
                 self.note(
-                    path,
-                    "existing_component",
-                    f"also pairs with {self.show(source)}; {self.show(known)} is"
-                    f" declared in component {owner}",
-                    candidate.entries,
+                    fragment,
+                    "unpaired_fragment",
+                    "included by files without a computed component: "
+                    + ", ".join(self.show(path) for path in unresolved),
                 )
-
-    def _existing_component(self, candidate: _Candidate) -> None:
-        for path in candidate.files:
-            self.note(
-                path,
-                "existing_component",
-                f"component {candidate.stem} is already declared",
-                candidate.entries,
-            )
-
-    def _dropped(self, candidate: _Candidate) -> bool:
-        """List generated files and files of several targets; report the rest."""
-        dropped = []
-        for path in candidate.files:
-            detail = self.generated(path)
-            if detail:
-                dropped.append((path, "generated", detail))
-            elif self.several_targets(path):
-                dropped.append(
-                    (path, "multiple_targets", "listed by several CMake targets")
-                )
-        if not dropped:
-            return False
-        for path, code, detail in dropped:
-            self.note(path, code, detail, candidate.entries)
-        # What is left cannot form a component on its own.
-        source = candidate.source
-        dropped_headers = [self.show(path) for path, _, _ in dropped if path != source]
-        for path in candidate.files:
-            if path not in [item[0] for item in dropped]:
-                if path == source:
-                    self.note(
-                        path,
-                        "unpaired_source",
-                        f"its header {', '.join(dropped_headers)} is not proposed",
-                        candidate.entries,
-                    )
-                else:
-                    self.note(
-                        path,
-                        "unpaired_header",
-                        f"its source {self.show(source)} is not proposed",
-                        candidate.entries,
-                    )
-        return True
-
-    def _multiple_headers(self, candidate: _Candidate) -> None:
-        source = candidate.source
-        names = sorted(self.show(path) for path in candidate.found)
-        self.note(source, "multiple_headers", ", ".join(names), candidate.entries)
-        for path in candidate.found:
-            others = [name for name in names if name != self.show(path)]
-            self.note(
-                path,
-                "multiple_headers",
-                f"candidate for {self.show(source)} with {', '.join(others)}",
-                candidate.entries,
-            )
-
-    def _unpaired(self, candidate: _Candidate) -> None:
-        source = candidate.source
-        detail = "includes no header with this stem"
-        hints = _hints(source, self.database.sources[source], self.config)
-        if hints:
-            detail += "; same-stem headers on the include path: " + ", ".join(
-                self.show(path) for path in hints
-            )
-        self.note(source, "unpaired_source", detail, candidate.entries)
-
-    def _propose(self, candidate: _Candidate) -> None:
-        source, (header, origin) = candidate.source, next(iter(candidate.found.items()))
-        comments = [
-            f"{self.show(source)} <- "
-            + "; ".join(self.provenance(source, candidate.entries)),
-            f"{self.show(header)} <- " + "; ".join([origin, *self.provenance(header)]),
-        ]
-        # Both files of a component belong to one package. A CMake target
-        # stands for that package when exactly one target names both files.
-        identifiers = sorted(
-            {*self.owners(source), *self.owners(header)},
-            key=lambda identifier: self.cmake.targets[identifier].name,
-        )
-        package = None
-        if len(identifiers) == 1:
-            target = self.cmake.targets[identifiers[0]]
-            description = self.describe(identifiers[0])
-            if target.name in self.groups:
-                comments.append(
-                    f"package not proposed <- CMake target {target.name} is an"
-                    " existing package group"
+            elif len(owners) > 1:
+                self.note(
+                    fragment,
+                    "shared_fragment",
+                    "included by files of different components: "
+                    + ", ".join(sorted(self.show(path) for path in owners)),
                 )
             else:
-                package = target.name
-                if package in self.config.packages:
-                    description += " (an existing package)"
-                else:
-                    self.packages.setdefault(package, description)
-                comments.append(f"package {package} <- {description}")
-        elif identifiers:
-            comments.append(
-                f"package not proposed <- {self.show(source)} and {self.show(header)}"
-                " belong to different CMake targets: "
-                + ", ".join(self.cmake.targets[i].name for i in identifiers)
+                owner = next(iter(owners))
+                if owner in self.declared:
+                    self.note(
+                        fragment,
+                        "existing_component",
+                        f"included by {self.show(owner)}, which is declared in"
+                        f" component {self.declared[owner]}",
+                    )
+                    continue
+                candidates = sorted(includers[fragment])
+                self.fragment_includer[fragment] = (
+                    owner if owner in candidates else candidates[0]
+                )
+        # Only fragments with nothing to report stay in a component.
+        for problem in self.problems:
+            self.fragment_owner.pop(problem.path, None)
+            self.fragment_includer.pop(problem.path, None)
+
+    # The computed components.
+
+    def _prefixes(self, header: Path) -> list[str]:
+        """Directory names to prefix a colliding root name with, nearest first."""
+        parent = header.parent
+        if parent.is_relative_to(self.base):
+            parts = list(parent.relative_to(self.base).parts)
+        else:
+            parts = [part for part in parent.parts if part not in ("/", "\\")]
+        prefixes = []
+        for part in reversed(parts):
+            name = _SANITISE.sub("_", part).strip("_")
+            if name:
+                prefixes.append(name)
+        return prefixes or ["root"]
+
+    def _names(self) -> dict[Path, str]:
+        by_root: dict[str, list[Path]] = {}
+        for header in self.headers:
+            by_root.setdefault(header.stem, []).append(header)
+        names: dict[Path, str] = {}
+        taken = set(self.components)
+        for root, headers in sorted(by_root.items()):
+            if len(headers) == 1:
+                names[headers[0]] = root
+                taken.add(root)
+        for root, headers in sorted(by_root.items()):
+            if len(headers) == 1:
+                continue
+            for header in sorted(headers):
+                prefixes = self._prefixes(header)
+                name = f"{prefixes[0]}_{root}"
+                index = 1
+                while name in taken and index < len(prefixes):
+                    name = f"{prefixes[index]}_{name}"
+                    index += 1
+                base, count = name, 2
+                while name in taken:
+                    name = f"{base}_{count}"
+                    count += 1
+                names[header] = name
+                taken.add(name)
+        return names
+
+    def _components(self) -> None:
+        names = self._names()
+        roots: dict[str, list[Path]] = {}
+        for header in self.headers:
+            roots.setdefault(header.stem, []).append(header)
+        members: dict[Path, dict[str, set[Path]]] = {}
+        for header in self.headers:
+            members.setdefault(header, {"sources": set(), "fragments": set()})
+        for source, header in self.owner.items():
+            members[header]["sources"].add(source)
+        for fragment, header in self.fragment_owner.items():
+            members[header]["fragments"].add(fragment)
+        proposals = []
+        noted = {
+            problem.path
+            for problem in self.problems
+            if problem.code == "existing_component"
+        }
+        for header in sorted(members):
+            if header in self.declared:
+                continue
+            sources = sorted(members[header]["sources"])
+            fragments = sorted(members[header]["fragments"])
+            if header.stem in self.components:
+                if header in noted:
+                    continue
+                entries = tuple(
+                    index
+                    for source in sources
+                    for index in self.database.sources[source].entries
+                )
+                self.note(
+                    header,
+                    "existing_component",
+                    f"component {header.stem} is already declared",
+                    entries,
+                )
+                for source in sources:
+                    self.note(
+                        source,
+                        "existing_component",
+                        f"component {header.stem} is already declared",
+                        self.database.sources[source].entries,
+                    )
+                continue
+            entries = sorted(
+                {
+                    index
+                    for source in sources
+                    for index in self.database.sources[source].entries
+                }
             )
-        self.proposals.append(
-            Proposal(candidate.stem, header, source, comments, package)
+            targets: dict[str, set[str]] = {}
+            for path in (header, *sources):
+                for identifier, configurations in self.listed_targets(path).items():
+                    targets.setdefault(
+                        self.cmake.targets[identifier].name, set()
+                    ).update(configurations)
+            package, description, note = self._package(header, sources, fragments)
+            proposals.append(
+                Proposal(
+                    name=names[header],
+                    header=header,
+                    sources=tuple(sources),
+                    fragments=tuple(fragments),
+                    definition_sources=sum(
+                        1
+                        for source in sources
+                        if self.deciding.get(source) == "definition"
+                    ),
+                    same_root_sources=sum(
+                        1
+                        for source in sources
+                        if self.deciding.get(source) == "same_root"
+                    ),
+                    also=tuple(
+                        (source, tuple(sorted(self.also[source])))
+                        for source in sources
+                        if self.also.get(source)
+                    ),
+                    fragment_includers=tuple(
+                        (fragment, self.fragment_includer[fragment])
+                        for fragment in fragments
+                    ),
+                    header_only=not sources and not fragments,
+                    root_name=header.stem,
+                    shared_root=(
+                        tuple(sorted(roots[header.stem]))
+                        if len(roots[header.stem]) > 1
+                        else ()
+                    ),
+                    entries=tuple(entries),
+                    targets=tuple(
+                        (name, tuple(sorted(configurations)))
+                        for name, configurations in sorted(targets.items())
+                    ),
+                    package=package,
+                    package_description=description,
+                    package_note=note,
+                )
+            )
+        self.proposals = sorted(
+            proposals, key=lambda item: (item.name, str(item.header))
         )
 
-    # The text.
+    def _package(self, header: Path, sources, fragments):
+        identifiers = set(self.listed_targets(header))
+        for path in (*sources, *fragments):
+            identifiers.update(self.listed_targets(path))
+        if not identifiers:
+            return None, "", None
+        names = sorted(
+            self.cmake.targets[identifier].name for identifier in identifiers
+        )
+        if len(identifiers) > 1:
+            return None, "", PackageNote("different_targets", tuple(names))
+        identifier = next(iter(identifiers))
+        target = self.cmake.targets[identifier]
+        if target.name in self.groups:
+            return None, "", PackageNote("group", (target.name,))
+        description = self.describe(identifier)
+        if target.name in self.config.packages:
+            description += " (an existing package)"
+        else:
+            self.packages.setdefault(target.name, description)
+        return target.name, description, None
 
-    def _render(self) -> str:
-        base, config, database = self.base, self.config, self.database
-        compiled = sum(len(record.entries) for record in database.sources.values())
-        if self.cmake is None:
-            cmake_line = f"# CMake File API: {self.cmake_note}."
-        else:
-            cmake_line = (
-                f"# CMake File API reply {_display(self.cmake.index, base)}: codemodel"
-                f" {self.cmake.version}, configurations"
-                f" {', '.join(self.cmake.configurations)}, {len(self.cmake.targets)}"
-                " targets."
-            )
-        lines = [
-            "",
-            "# cpp-arch-check ownership draft: review every proposed entry before use.",
-            f"# Compilation database {_display(config.database, base)}: {database.total} entries"
-            f" ({compiled} C or C++ sources, {database.excluded} excluded,"
-            f" {database.invalid} invalid, {database.unsupported} other files).",
-            cmake_line,
-            "# Declared ownership above is unchanged; paths are relative to the configuration"
-            " directory. Allowed dependencies are never inferred from these suggestions.",
-        ]
-        if not config.checks:
-            lines.append(
-                "# No check is enabled yet: before a check run, enable at least one"
-                " check, for example with a [checks.dependency_graph] table; the check"
-                " itself requires at least one component and one enabled check."
-            )
-        lines.append("")
-        if self.review:
-            lines.append("# Needs review: these files are not proposed.")
-            for item in self.review:
-                lines.append(
-                    f"#   {_display(item.path, base)}: {item.code} - {item.detail}"
-                    + "".join(f"; {part}" for part in item.provenance)
+    # The problems.
+
+    _PARSE_CODES = frozenset({"clang_diagnostic", "analysis_failed"})
+
+    def _diagnostics(self) -> None:
+        grouped: dict[tuple, list[int]] = {}
+        for entry in self.facts.entries:
+            for diagnostic in entry.diagnostics:
+                path = diagnostic["file"] or entry.source
+                if (
+                    path in self.test_files
+                    or path in self.generated_files
+                    or path in self.system_files
+                    or self.config.excluded(path)
+                    or self.in_build_directory(path)
+                ):
+                    continue
+                detail = (
+                    f"line {diagnostic['line']}, column {diagnostic['column']}:"
+                    f" {diagnostic['message']}"
                 )
-        else:
-            lines.append("# Needs review: nothing was left out.")
-        for proposal in self.proposals:
-            lines.extend(["", f"# [{proposal.name}] proposed"])
-            lines.extend(f"#   {comment}" for comment in proposal.comments)
-            lines.extend(
-                [
-                    f"[components.{_key(proposal.name)}]",
-                    f"headers = {_array_of([_display(proposal.header, base)])}",
-                    f"sources = {_array_of([_display(proposal.source, base)])}",
-                ]
+                grouped.setdefault((path, detail), []).append(entry.index)
+        for (path, detail), entries in grouped.items():
+            self.note(path, "clang_diagnostic", detail, entries)
+        for entry in self.facts.entries:
+            if entry.ok:
+                continue
+            self.note(
+                entry.source,
+                "analysis_failed",
+                f"could not parse the translation unit: {entry.error}",
+                [entry.index],
             )
-            if proposal.package is not None:
-                lines.append(f"package = {_string(proposal.package)}")
-        for name, description in self.packages.items():
-            lines.extend(
-                [
-                    "",
-                    f"# [{name}] proposed",
-                    f"#   {description}",
-                    f"[packages.{_key(name)}]",
-                ]
+
+    def run(self) -> DraftOutcome:
+        self._scope()
+        same_root, definition = self._claims()
+        self._decide(same_root, definition)
+        self._fragments()
+        self._components()
+        self._diagnostics()
+        self.problems.sort(
+            key=lambda item: (
+                0 if item.code in self._PARSE_CODES else 1,
+                item.code,
+                str(item.path),
             )
-        text = self.text if self.text.endswith("\n") else self.text + "\n"
-        return text + "\n".join(lines) + "\n"
+        )
+        return DraftOutcome(
+            self.problems,
+            self.proposals,
+            self.packages,
+            generated=len(self.generated_files),
+            tests=len(self.test_files),
+            system=len(self.system_files),
+        )
+
+
+def _render(inputs: DraftInputs, outcome: DraftOutcome) -> str:
+    """Turn one outcome into the draft text appended to the configuration."""
+    base, config, database = inputs.base, inputs.config, inputs.database
+    compiled = sum(len(record.entries) for record in database.sources.values())
+    if inputs.cmake is None:
+        cmake_line = f"# CMake File API: {inputs.cmake_note}."
+    else:
+        cmake_line = (
+            f"# CMake File API reply {_display(inputs.cmake.index, base)}: codemodel"
+            f" {inputs.cmake.version}, configurations"
+            f" {', '.join(inputs.cmake.configurations)}, {len(inputs.cmake.targets)}"
+            " targets."
+        )
+    lines = [
+        "",
+        "# cpp-arch-check ownership draft: review every proposed entry before use.",
+        f"# Compilation database {_display(config.database, base)}: {database.total} entries"
+        f" ({compiled} C or C++ sources, {database.excluded} excluded,"
+        f" {database.invalid} invalid, {database.unsupported} other files).",
+        f"# Ownership parsing: {inputs.facts.parsed} entries parsed,"
+        f" {inputs.facts.reused} entries reused, {inputs.facts.failed} entries failed;"
+        f" {inputs.facts.warnings} warnings.",
+        f"# Ownership scope: {outcome.generated} generated files, {outcome.tests} test"
+        f" files, {outcome.system} system headers excluded.",
+        cmake_line,
+        "# Declared ownership above is unchanged; paths are relative to the configuration"
+        " directory. Allowed dependencies are never inferred from these suggestions.",
+    ]
+    if not config.checks:
+        lines.append(
+            "# No check is enabled yet: before a check run, enable at least one"
+            " check, for example with a [checks.dependency_graph] table; the check"
+            " itself requires at least one component and one enabled check."
+        )
+    lines.append("")
+    if outcome.problems:
+        lines.append(
+            f"# Needs review: {len(outcome.problems)} problems remain;"
+            " these files are not proposed."
+        )
+        for item in outcome.problems:
+            lines.append(
+                f"#   {_display(item.path, base)}: {item.code} - {item.detail}"
+                + "".join(f"; {part}" for part in item.provenance)
+            )
+    else:
+        lines.append("# Needs review: nothing was left out.")
+    for proposal in outcome.proposals:
+        lines.extend(["", f"# [{proposal.name}] proposed"])
+        if proposal.sources:
+            parts = []
+            if proposal.definition_sources:
+                parts.append(f"{proposal.definition_sources} by definition link")
+            if proposal.same_root_sources:
+                parts.append(f"{proposal.same_root_sources} by same-root include")
+            lines.append("#   sources: " + ", ".join(parts))
+        if proposal.header_only:
+            lines.append("#   header only")
+        if proposal.shared_root:
+            lines.append(
+                f"#   generated name: {proposal.name}; root name {proposal.root_name}"
+                " is shared by "
+                + ", ".join(_display(path, base) for path in proposal.shared_root)
+            )
+        for source, headers in proposal.also:
+            lines.append(
+                "#   also defines entities declared in other headers: "
+                f"{_display(source, base)} -> "
+                + ", ".join(_display(header, base) for header in headers)
+            )
+        for fragment, includer in proposal.fragment_includers:
+            lines.append(
+                f"#   fragment: {_display(fragment, base)} <- included by"
+                f" {_display(includer, base)}"
+            )
+        if proposal.entries or proposal.targets:
+            parts = []
+            if proposal.entries:
+                parts.append(f"compile entries {_entries(proposal.entries)}")
+            if proposal.targets:
+                parts.append(
+                    "target "
+                    + ", ".join(
+                        f"{name} ({', '.join(configurations)})"
+                        for name, configurations in proposal.targets
+                    )
+                )
+            lines.append("#   " + "; ".join(parts))
+        if proposal.package is not None:
+            lines.append(
+                f"#   package {proposal.package} <- {proposal.package_description}"
+            )
+        if proposal.package_note is not None:
+            note = proposal.package_note
+            if note.kind == "group":
+                lines.append(
+                    f"#   package not proposed <- CMake target {note.targets[0]}"
+                    " is an existing package group"
+                )
+            else:
+                lines.append(
+                    "#   package not proposed <- the component's files belong to"
+                    " different CMake targets: " + ", ".join(note.targets)
+                )
+        headers = [proposal.header, *proposal.fragments]
+        lines.extend(
+            [
+                f"[components.{_key(proposal.name)}]",
+                f"headers = {_array_of([_display(path, base) for path in headers])}",
+            ]
+        )
+        if proposal.sources:
+            lines.append(
+                f"sources = {_array_of([_display(path, base) for path in proposal.sources])}"
+            )
+        if proposal.fragments:
+            lines.append(
+                "header_kinds = { "
+                + ", ".join(
+                    f'{_string(_display(path, base))} = "fragment"'
+                    for path in proposal.fragments
+                )
+                + " }"
+            )
+        if proposal.package is not None:
+            lines.append(f"package = {_string(proposal.package)}")
+    for name, description in outcome.packages.items():
+        lines.extend(
+            [
+                "",
+                f"# [{name}] proposed",
+                f"#   {description}",
+                f"[packages.{_key(name)}]",
+            ]
+        )
+    text = inputs.text if inputs.text.endswith("\n") else inputs.text + "\n"
+    return text + "\n".join(lines) + "\n"
 
 
 def _verify(draft: str, proposals: list[Proposal], packages: dict[str, str]) -> None:
@@ -856,3 +1255,19 @@ def _verify(draft: str, proposals: list[Proposal], packages: dict[str, str]) -> 
     for name in [*(item.name for item in proposals), *packages]:
         if name not in {**parsed.get("components", {}), **parsed.get("packages", {})}:
             raise ValueError(f"the proposed table {name} is not in the draft")
+
+
+def draft_ownership(
+    config_file: Path,
+    text: str,
+    config: Config,
+    cmake_api: Path | None = None,
+    jobs: int = 1,
+    cache: Path | None = None,
+) -> str:
+    """Return the configuration text followed by proposed ownership."""
+    inputs = _collect(config_file, text, config, cmake_api, jobs=jobs, cache=cache)
+    outcome = _Synthesis(inputs).run()
+    draft = _render(inputs, outcome)
+    _verify(draft, outcome.proposals, outcome.packages)
+    return draft

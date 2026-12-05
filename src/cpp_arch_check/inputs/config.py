@@ -294,8 +294,8 @@ class TestDriverOptions:
     """The organization conventions applied to declared test drivers."""
 
     count: int = 1
-    suffix: str = ".t.cpp"
-    directory: str | None = None
+    suffix: tuple[str, ...] = (".t.cpp",)
+    directory: tuple[str, ...] = ()
 
 
 @dataclass
@@ -320,6 +320,7 @@ class Config:
     root: Path
     layout: dict[str, dict]
     header_pairs: dict[Path, Path]
+    fragment_suffixes: tuple[str, ...] = (".inl",)
     header_kinds: dict[Path, str] = field(default_factory=dict)
     include_guards: IncludeGuardOptions = IncludeGuardOptions()
     local_redeclaration: LocalRedeclarationOptions = LocalRedeclarationOptions()
@@ -663,6 +664,20 @@ def _local_redeclaration_options(table: Any) -> LocalRedeclarationOptions:
     return LocalRedeclarationOptions(strict)
 
 
+def _strings_or_string(
+    value: Any, field: str, allow_empty: bool = False
+) -> tuple[str, ...]:
+    """Read a string or an array of strings."""
+    items = [value] if type(value) is str else value
+    if type(items) is not list and type(items) is not tuple:
+        raise ValueError(f"{field} must be a string or an array of strings")
+    if (not items and not allow_empty) or any(
+        type(item) is not str or not item or "\0" in item for item in items
+    ):
+        raise ValueError(f"{field} must contain nonempty strings")
+    return tuple(items)
+
+
 def _test_driver_options(document: dict) -> TestDriverOptions:
     """Return the accepted test-driver organization conventions."""
     field = "checks.test_drivers"
@@ -670,15 +685,12 @@ def _test_driver_options(document: dict) -> TestDriverOptions:
     count = options.get("count", 1)
     if type(count) is not int or count < 1:
         raise ValueError(f"{field}.count must be an integer >= 1")
-    suffix = options.get("suffix", ".t.cpp")
-    if type(suffix) is not str or not suffix or "\0" in suffix:
-        raise ValueError(f"{field}.suffix must be a nonempty string")
+    suffix = _strings_or_string(options.get("suffix", ".t.cpp"), f"{field}.suffix")
     directory = options.get("directory")
-    if directory is not None and (
-        type(directory) is not str or not directory or "\0" in directory
-    ):
-        raise ValueError(f"{field}.directory must be a nonempty path")
-    return TestDriverOptions(count, suffix, directory)
+    directories = (
+        () if directory is None else _strings_or_string(directory, f"{field}.directory")
+    )
+    return TestDriverOptions(count, suffix, directories)
 
 
 def _test_drivers(document: dict, config: Config, registered: set[Path]) -> None:
@@ -870,6 +882,7 @@ def parse_config(
             "compile_commands",
             "output",
             "exclude_dirs",
+            "fragment_suffixes",
             "checks",
             "conventions",
             "components",
@@ -919,6 +932,18 @@ def parse_config(
         root=root,
         layout=_layout_options(document),
         header_pairs={},
+        fragment_suffixes=tuple(
+            dict.fromkeys(
+                (
+                    ".inl",
+                    *_strings_or_string(
+                        document.get("fragment_suffixes", []),
+                        "fragment_suffixes",
+                        allow_empty=True,
+                    ),
+                )
+            )
+        ),
     )
     if "include_guards" in document.get("checks", {}):
         config.include_guards = _include_guard_options(
