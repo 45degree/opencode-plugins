@@ -41,7 +41,7 @@ python3 .cpp-architecture/bin/cpp-arch-check-*.pyz --version
 
 ## 2. 编译数据库（硬前提）
 
-找不到 `compile_commands.json` 就直接报错停止，让用户提供正确导出的文件；不要自行生成，也不要伪造条目。条目要覆盖**所有受管源文件**，`directory`/`-I` 正确，且不依赖 PCH、C++ modules、响应文件、编译器插件（工具不支持）。
+找不到 `compile_commands.json` 就直接报错停止，让用户提供正确导出的文件。
 
 ## 3. 起草归属
 
