@@ -200,6 +200,11 @@ def _diagnostics(translation) -> tuple[list, int]:
     return errors, warnings
 
 
+def _failed(index, source, error) -> EntryFacts:
+    message = error if isinstance(error, str) else f"{type(error).__name__}: {error}"
+    return EntryFacts(index, source, False, message)
+
+
 def entry_facts(task) -> EntryFacts:
     """Parse one prepared compile entry; the worker of the serial and pool path."""
     index, source, directory, argv = task
@@ -207,7 +212,7 @@ def entry_facts(task) -> EntryFacts:
     try:
         translation = analyzer.translation_unit(argv, Path(directory))
     except Exception as error:  # libclang raises plain exceptions
-        return EntryFacts(index, source, False, f"{type(error).__name__}: {error}")
+        return _failed(index, source, error)
     links, seen = _links(translation, directory)
     includes, included, system = _includes(translation, directory)
     errors, warnings = _diagnostics(translation)
@@ -327,20 +332,14 @@ def collect(tasks, jobs: int = 1, cache=None) -> DraftFacts:
     for task in tasks:
         index, source, directory, arguments = task
         if arguments is None:
-            failures.append(
-                EntryFacts(
-                    index, source, False, "the compile entry has no usable command"
-                )
-            )
+            failures.append(_failed(index, source, "the compile entry has no usable command"))
             continue
         try:
             argv = analysis_arguments(
                 list(arguments), analyzer.resource_dir, Path(directory)
             )
         except Exception as error:  # the same failures the parser would report
-            failures.append(
-                EntryFacts(index, source, False, f"{type(error).__name__}: {error}")
-            )
+            failures.append(_failed(index, source, error))
             continue
         prepared.append((index, source, directory, argv))
     keys = [(task, _entry_key(task[1], task[2], task[3])) for task in prepared]

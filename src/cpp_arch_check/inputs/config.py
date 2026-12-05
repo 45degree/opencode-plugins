@@ -198,6 +198,7 @@ STANDARD_HEADERS = (
     "wctype.h",
 )
 STANDARD_DIRS = ("/include/c++/", "/lib/clang/")
+_SELECTION_FIELDS = {"components", "except_components"}
 LAYOUT_OPTIONS = {
     "include_layout": {
         "angle_brackets": True,
@@ -457,6 +458,8 @@ def _selection(
     exceptions = frozenset(
         _strings(options.get("except_components", []), f"{field}.except_components")
     )
+    if not base <= components:
+        raise ValueError(f"{field}.components must select known components")
     if not exceptions <= components:
         raise ValueError(f"{field}.except_components must select known components")
     if listed and exceptions & base:
@@ -489,7 +492,8 @@ def _checks(
         options = _table(options, field)
         _fields(
             options,
-            {"enabled", "components", "except_components"}
+            {"enabled"}
+            | _SELECTION_FIELDS
             | _RULE_OPTIONS.get(rule, set())
             | set(LAYOUT_OPTIONS.get(rule, ())),
             field,
@@ -497,9 +501,7 @@ def _checks(
         switch = options.get("enabled", True)
         if type(switch) is not bool:
             raise ValueError(f"{field}.enabled must be a boolean")
-        selected, defaulted = _selection(options, components, field, allow_empty)
-        if (not selected and not defaulted) or not selected <= components:
-            raise ValueError(f"{field}.components must select known components")
+        selected, _ = _selection(options, components, field, allow_empty)
         if switch:
             enabled[rule] = selected
     if not enabled and not allow_empty and not optional:
@@ -514,7 +516,7 @@ def _hints(
     tables = _named_tables(
         document.get("hints", {}),
         "hints",
-        {"enabled", "components", "except_components"},
+        {"enabled"} | _SELECTION_FIELDS,
     )
     unknown = tables.keys() - HINT_SECTIONS.keys()
     if unknown:
@@ -525,9 +527,7 @@ def _hints(
         switch = options.get("enabled", True)
         if type(switch) is not bool:
             raise ValueError(f"{field}.enabled must be a boolean")
-        selected, defaulted = _selection(options, components, field, allow_empty)
-        if (not selected and not defaulted) or not selected <= components:
-            raise ValueError(f"{field}.components must select known components")
+        selected, _ = _selection(options, components, field, allow_empty)
         if switch:
             enabled[hint] = selected
     return enabled

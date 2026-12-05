@@ -1,4 +1,5 @@
-import json
+import subprocess
+import sys
 import unittest
 
 import test_cli
@@ -40,9 +41,6 @@ sources = ["legacy.cpp"]
     def failure(self, sections):
         self.config(sections)
         self.write("build/compile_commands.json", "[]")
-        import subprocess
-        import sys
-
         return subprocess.run(
             [
                 sys.executable,
