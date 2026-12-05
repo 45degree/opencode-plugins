@@ -100,9 +100,10 @@ class MsvcArgumentsTest(unittest.TestCase):
         )
 
     def test_external_include_directories_become_system_headers(self):
-        argv = msvc_arguments(
-            ["cl", "/external:Ivendor", "/external:W0", "/c", "core.cpp"], None
-        )
+        with mock.patch.dict(os.environ, {"INCLUDE": ""}):
+            argv = msvc_arguments(
+                ["cl", "/external:Ivendor", "/external:W0", "/c", "core.cpp"], None
+            )
         self.assertEqual(
             [argv[index + 1] for index, item in enumerate(argv) if item == "-isystem"],
             ["vendor"],
