@@ -8,7 +8,7 @@ import sys
 import tempfile
 import tomllib
 
-from . import tool_version
+from . import tool_version, tune_collector
 from .analysis.runner import run
 from .inputs.config import Config, OutputConflict, parse_config, resolve_path
 from .inputs.ownership import draft_ownership
@@ -227,6 +227,7 @@ def main(argv: list[str] | None = None) -> int:
     output = None
     report = _new_report()
     try:
+        tune_collector()
         jobs = options.jobs if options.jobs is not None else min(4, os.cpu_count() or 1)
         if jobs < 1:
             raise ValueError("--jobs must be at least 1")

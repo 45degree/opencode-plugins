@@ -9,9 +9,12 @@ of ``external_definition_declared`` are decided and recorded in call order.
 """
 
 from dataclasses import asdict, dataclass, field
+import gc
+import multiprocessing
 import os
 import time
 
+from .. import tune_collector
 from ..evidence.clang_backend import Analyzer
 from ..evidence.entity_index import Friend, Observation, Site, snapshots
 from ..reporting.results import Findings
@@ -36,14 +39,15 @@ def analyzer() -> Analyzer:
     return _ANALYZER
 
 
-def _started() -> float:
-    """When this process began its first analysis.
+def _prepare() -> float:
+    """Prepare this process for its first analysis; tell when that was.
 
     A file modified after that moment may have been read by an analysis
     before or after the change, so no analysis that entered it is cached.
     """
     global _STARTED
     if _STARTED is None:
+        tune_collector()
         _STARTED = time.time()
     return _STARTED
 
@@ -175,7 +179,7 @@ def analyze(task) -> tuple[bytes, bool]:
     body = store.load(key) if store is not None else None
     if body is not None:
         return body, True
-    started = _started()
+    started = _prepare()
     analysis = _analyze(command, request)
     body = analysis.encode()
     # Only a unit that parsed is kept, and only when none of the files it
@@ -187,6 +191,11 @@ def analyze(task) -> tuple[bytes, bool]:
         and (files := cache.stamps(analysis.facts["observed"], started)) is not None
     ):
         store.store(key, body, files)
+    del analysis
+    if multiprocessing.parent_process() is not None:
+        # A worker process analyses hundreds of units and keeps nothing between
+        # them: what this one left behind goes now, not at the next count.
+        gc.collect()
     return body, False
 
 
@@ -203,7 +212,7 @@ def virtual_unit(task) -> tuple[bytes, bool]:
     body = store.load(key) if store is not None else None
     if body is not None:
         return body, True
-    started = _started()
+    started = _prepare()
     try:
         facts, error = parse_header(analyzer(), context, arguments, header), None
     except ValueError as failure:

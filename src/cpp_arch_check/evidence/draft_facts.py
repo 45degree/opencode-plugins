@@ -8,13 +8,15 @@ optional cache.
 """
 
 from dataclasses import dataclass, field
+import gc
 import hashlib
+import multiprocessing
 import json
 import multiprocessing
 import os
 from pathlib import Path
 
-from .. import tool_version
+from .. import tool_version, tune_collector
 from .cindex_compat import cindex
 from .clang_backend import Analyzer
 from ..inputs.compilation import analysis_arguments
@@ -218,7 +220,7 @@ def entry_facts(task) -> EntryFacts:
     includes, included, system = _includes(translation, directory)
     errors, warnings = _diagnostics(translation)
     files = seen | included | {source}
-    return EntryFacts(
+    entry = EntryFacts(
         index,
         source,
         True,
@@ -230,6 +232,12 @@ def entry_facts(task) -> EntryFacts:
         sorted(system),
         sorted(files),
     )
+    del translation
+    if multiprocessing.parent_process() is not None:
+        # A pool worker parses hundreds of entries and keeps nothing between
+        # them: what this one left behind goes now, not at the next count.
+        gc.collect()
+    return entry
 
 
 def _entry_key(tool: str, source: Path, directory, arguments) -> str:
@@ -327,6 +335,7 @@ def collect(tasks, jobs: int = 1, cache=None) -> DraftFacts:
     Entries with the same source, directory and analysis arguments are parsed
     once; the facts are shared, but every entry keeps its own index.
     """
+    tune_collector()
     facts = DraftFacts()
     prepared = []
     failures = []
@@ -371,7 +380,8 @@ def collect(tasks, jobs: int = 1, cache=None) -> DraftFacts:
                     pass
         pending.append((task, key))
     if jobs > 1 and len(pending) > 1:
-        with multiprocessing.Pool(jobs) as pool:
+        # Every worker collects by the same counts as the main process.
+        with multiprocessing.Pool(jobs, initializer=tune_collector) as pool:
             parsed = pool.map(entry_facts, [task for task, _ in pending], chunksize=1)
     else:
         parsed = [entry_facts(task) for task, _ in pending]
