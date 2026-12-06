@@ -695,9 +695,12 @@ sources = ["app/main.cpp"]
         )
         # The reply beside the database is found on its own; an explicit
         # build directory, API directory or reply directory gives the same draft.
+        # Without a cache the summary reports real parses in every run.
         for directory in ("build", "build/.cmake/api", "build/.cmake/api/v1/reply"):
             with self.subTest(directory=directory):
-                explicit = self.suggest(commands, "--cmake-api", self.root / directory)
+                explicit = self.suggest(
+                    commands, "--no-cache", "--cmake-api", self.root / directory
+                )
                 self.assertEqual((explicit.returncode, explicit.stderr), (0, ""))
                 self.assertEqual(explicit.stdout, run.stdout)
         # Reading the reply creates no query and writes nothing.
@@ -1309,8 +1312,8 @@ sources = ["app/main.cpp"]
 
     def test_the_jobs_option_keeps_the_draft_identical(self):
         commands = self.database_only_project()
-        serial = self.suggest(commands, "--jobs", "1")
-        parallel = self.suggest(commands, "--jobs", "2")
+        serial = self.suggest(commands, "--jobs", "1", "--no-cache")
+        parallel = self.suggest(commands, "--jobs", "2", "--no-cache")
         self.assertEqual((serial.returncode, serial.stderr), (0, ""), serial.stderr)
         self.assertEqual(
             (parallel.returncode, parallel.stderr), (0, ""), parallel.stderr

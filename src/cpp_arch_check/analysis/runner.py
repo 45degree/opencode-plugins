@@ -1,5 +1,6 @@
 """Run the configured checks over one compilation database."""
 
+from dataclasses import replace
 from pathlib import Path
 
 from ..inputs.compilation import load_commands
@@ -27,6 +28,8 @@ from ..rules.headers.include_guards import IncludeGuardCheck
 from ..rules.headers.own_header import check_own_header
 from ..rules.headers.transitive_include import TransitiveIncludeCheck
 from . import worker
+from .cache import Store
+from .cache import profile as cache_profile
 from .entity_checks import EntityChecks
 from .hints import HintFacts, report as hints_report
 from .pipeline import Pipeline
@@ -42,13 +45,12 @@ _EDGE_CHECKS = {
 }
 
 
-def run(config: Config, report: dict, jobs: int = 1) -> int:
-    """Check the compilation database; `jobs` processes analyze the units."""
-    with Pipeline(jobs) as pipeline:
-        return _run(config, report, pipeline)
+def run(config: Config, report: dict, jobs: int = 1, cache_dir=None) -> int:
+    """Check the compilation database; `jobs` processes analyze the units.
 
-
-def _run(config: Config, report: dict, pipeline: Pipeline) -> int:
+    With `cache_dir`, analyses are reused from it while every file they
+    entered keeps its size and modification time.
+    """
     analyzer = worker.analyzer()
     report["clang_version"] = analyzer.version
     commands, invalid, excluded = load_commands(
@@ -135,167 +137,173 @@ def _run(config: Config, report: dict, pipeline: Pipeline) -> int:
         if hints
         else frozenset(),
     )
-
-    analyses = pipeline.map(
-        worker.analyze, ((command, request) for command in commands)
-    )
-    for command, analysis in zip(commands, analyses):
-        try:
-            if analysis.error is not None:
-                raise ValueError(analysis.error)
-            facts = analysis.facts
-            diagnostics.extend(
-                {
-                    **item,
-                    "code": "clang_diagnostic",
-                    "compile_entries": command.entries,
-                    "translation_unit": str(command.source),
-                }
-                for item in facts["diagnostics"]
-            )
-            files = {Path(file) for file in facts.get("observed", ())}
-            if config.output in files:
-                raise OutputConflict(
-                    "output conflicts with a file entered by the preprocessor"
+    store = None
+    if cache_dir is not None:
+        store = Store(
+            cache_dir,
+            cache_profile(config, replace(request, config=None, owners=None), analyzer),
+        )
+    with Pipeline(jobs, store) as pipeline:
+        for command, analysis in pipeline.analyses(commands, request):
+            try:
+                if analysis.error is not None:
+                    raise ValueError(analysis.error)
+                facts = analysis.facts
+                diagnostics.extend(
+                    {
+                        **item,
+                        "code": "clang_diagnostic",
+                        "compile_entries": command.entries,
+                        "translation_unit": str(command.source),
+                    }
+                    for item in facts["diagnostics"]
                 )
+                files = {Path(file) for file in facts.get("observed", ())}
+                if config.output in files:
+                    raise OutputConflict(
+                        "output conflicts with a file entered by the preprocessor"
+                    )
+                if procedural_interface.RULE in checks:
+                    # A failed C client can still lend the context to check its header.
+                    entered.append((command, facts.get("observed", ())))
+                if not facts["ok"]:
+                    raise ValueError(
+                        "Clang did not successfully parse the translation unit."
+                    )
+                if Path(facts["main_file"]) != command.source:
+                    raise ValueError(
+                        "Compiler input does not match the database file: "
+                        f"{facts['main_file']}"
+                    )
+                compiled.add(command.source)
+                observed.update(files)
+                if "header_isolation" in checks:
+                    analyzed.append((command, facts.get("observed", ())))
+                counts["analyzed"] += 1
+                entry_counts["analyzed"] += len(command.entries)
+                if hints is not None:
+                    hints.observe(facts, command.entries)
+            except OutputConflict:
+                raise
+            except (OSError, ValueError, RuntimeError) as error:
+                counts["failed"] += 1
+                entry_counts["failed"] += len(command.entries)
+                diagnostics.append(
+                    {
+                        "code": "analysis_failed",
+                        "file": str(command.source),
+                        "compile_entries": command.entries,
+                        "message": str(error),
+                    }
+                )
+                continue
+
+            check_own_header(config, facts, command.source, command.entries, results)
+            convention_facts.observe(facts, command.entries)
+            if guards is not None:
+                guards.observe(facts, command.entries, results)
+            if need_edges:
+                record_cycle_edges(owners, facts, command.entries, results)
+            if test_drivers.RULE in checks:
+                test_drivers.record_edges(config, facts, command.entries, results)
             if procedural_interface.RULE in checks:
-                # A failed C client can still lend the context to check its header.
-                entered.append((command, facts.get("observed", ())))
-            if not facts["ok"]:
-                raise ValueError(
-                    "Clang did not successfully parse the translation unit."
+                procedural_interface.record_includes(
+                    config, owners, facts, command.entries, results
                 )
-            if Path(facts["main_file"]) != command.source:
-                raise ValueError(
-                    f"Compiler input does not match the database file: {facts['main_file']}"
-                )
-            compiled.add(command.source)
-            observed.update(files)
-            if "header_isolation" in checks:
-                analyzed.append((command, facts.get("observed", ())))
-            counts["analyzed"] += 1
-            entry_counts["analyzed"] += len(command.entries)
-            if hints is not None:
-                hints.observe(facts, command.entries)
-        except OutputConflict:
-            raise
-        except (OSError, ValueError, RuntimeError) as error:
-            counts["failed"] += 1
-            entry_counts["failed"] += len(command.entries)
-            diagnostics.append(
-                {
-                    "code": "analysis_failed",
-                    "file": str(command.source),
-                    "compile_entries": command.entries,
-                    "message": str(error),
-                }
-            )
-            continue
+            if transitive is not None:
+                transitive.observe(facts, command.entries, results)
+            entities.observe_private_access(facts, command.entries, results)
+            if global_init is not None:
+                diagnostics.extend(global_init.observe(command, facts, files, results))
+            layout.run(facts, command.entries, results)
+            diagnostics.extend(entities.observe(command, analysis, results))
+            del facts, analysis
 
-        check_own_header(config, facts, command.source, command.entries, results)
-        convention_facts.observe(facts, command.entries)
-        if guards is not None:
-            guards.observe(facts, command.entries, results)
-        if need_edges:
-            record_cycle_edges(owners, facts, command.entries, results)
-        if test_drivers.RULE in checks:
-            test_drivers.record_edges(config, facts, command.entries, results)
-        if procedural_interface.RULE in checks:
-            procedural_interface.record_includes(
-                config, owners, facts, command.entries, results
-            )
         if transitive is not None:
-            transitive.observe(facts, command.entries, results)
-        entities.observe_private_access(facts, command.entries, results)
+            diagnostics.extend(transitive.finish())
+        diagnostics.extend(layout.finish())
+        for rule in layout.incomplete:
+            coverage[rule].incomplete = True
+        if "component_cycles" in checks:
+            check_cycles(config, owners, results, coverage["component_cycles"])
+        if "naming" in checks:
+            check_naming(config, conventions, convention_facts, results, coverage["naming"])
+        if "directory_layout" in checks:
+            check_layout(config, conventions, results, coverage["directory_layout"])
+        if "application" in checks:
+            check_application(
+                config, conventions, convention_facts, results, coverage["application"]
+            )
+        entities.finish(results, diagnostics)
+        if hints is not None:
+            report["hints"] = hints_report(
+                config, results, entities.index, hints, compiled, observed
+            )
+        # Release entity snapshots before checking virtual header clients.
+        del entities
+
+        graphs = allowed = None
+        if "dependency_graph" in checks:
+            coverage["dependency_graph"].sources = set(config.sources)
+            coverage["dependency_graph"].headers = set(config.headers)
+            graphs = observed_graphs(config, results.edges, set(owners.values()))
+            check_aggregate_cycles(config, graphs, results)
+            allowed = allowed_graphs(config)
+            check_allowed_cycles(config, allowed, results)
+        if include_policy.RULE in checks:
+            gaps = include_policy.check_include_policy(config, results.edges, results)
+            coverage[include_policy.RULE].incomplete = bool(gaps)
+            diagnostics.extend(gaps)
+        if test_drivers.RULE in checks:
+            report["test_drivers"], gaps = test_drivers.check(
+                config, results, compiled, observed, coverage[test_drivers.RULE]
+            )
+            diagnostics.extend(gaps)
+        if "header_isolation" in checks:
+            diagnostics.extend(
+                check_header_isolation(
+                    config,
+                    pipeline.parse,
+                    analyzed,
+                    results,
+                    coverage["header_isolation"],
+                )
+            )
+        if procedural_interface.RULE in checks:
+            diagnostics.extend(
+                procedural_interface.check(
+                    config,
+                    pipeline.parse,
+                    entered,
+                    observed,
+                    results,
+                    coverage[procedural_interface.RULE],
+                )
+            )
+        if pipeline.store is not None:
+            report["compilation"]["cache"] = pipeline.report()
+        guard_gaps = guards.finish(results) if guards is not None else ()
+        report["findings"] = results.ordered_findings()
+        diagnostics.extend(guard_gaps)
         if global_init is not None:
-            diagnostics.extend(global_init.observe(command, facts, files, results))
-        layout.run(facts, command.entries, results)
-        diagnostics.extend(entities.observe(command, analysis, results))
-        del facts, analysis
-
-    if transitive is not None:
-        diagnostics.extend(transitive.finish())
-    diagnostics.extend(layout.finish())
-    for rule in layout.incomplete:
-        coverage[rule].incomplete = True
-    if "component_cycles" in checks:
-        check_cycles(config, owners, results, coverage["component_cycles"])
-    if "naming" in checks:
-        check_naming(config, conventions, convention_facts, results, coverage["naming"])
-    if "directory_layout" in checks:
-        check_layout(config, conventions, results, coverage["directory_layout"])
-    if "application" in checks:
-        check_application(
-            config, conventions, convention_facts, results, coverage["application"]
-        )
-    entities.finish(results, diagnostics)
-    if hints is not None:
-        report["hints"] = hints_report(
-            config, results, entities.index, hints, compiled, observed
-        )
-    # Release entity snapshots before checking virtual header clients.
-    del entities
-
-    graphs = allowed = None
-    if "dependency_graph" in checks:
-        coverage["dependency_graph"].sources = set(config.sources)
-        coverage["dependency_graph"].headers = set(config.headers)
-        graphs = observed_graphs(config, results.edges, set(owners.values()))
-        check_aggregate_cycles(config, graphs, results)
-        allowed = allowed_graphs(config)
-        check_allowed_cycles(config, allowed, results)
-    if include_policy.RULE in checks:
-        gaps = include_policy.check_include_policy(config, results.edges, results)
-        coverage[include_policy.RULE].incomplete = bool(gaps)
-        diagnostics.extend(gaps)
-    if test_drivers.RULE in checks:
-        report["test_drivers"], gaps = test_drivers.check(
-            config, results, compiled, observed, coverage[test_drivers.RULE]
-        )
-        diagnostics.extend(gaps)
-    if "header_isolation" in checks:
-        diagnostics.extend(
-            check_header_isolation(
-                config,
-                pipeline.parse,
-                analyzed,
-                results,
-                coverage["header_isolation"],
+            diagnostics.extend(global_init.finish())
+        complete = coverage.finish(compiled, observed, report, counts["failed"])
+        if graphs is not None:
+            # Incomplete levels rest only on the observed edges.
+            basis = (
+                "complete"
+                if report["checks"]["dependency_graph"]["complete"]
+                else "observed_edges"
             )
-        )
-    if procedural_interface.RULE in checks:
-        diagnostics.extend(
-            procedural_interface.check(
-                config,
-                pipeline.parse,
-                entered,
-                observed,
-                results,
-                coverage[procedural_interface.RULE],
-            )
-        )
-    guard_gaps = guards.finish(results) if guards is not None else ()
-    report["findings"] = results.ordered_findings()
-    diagnostics.extend(guard_gaps)
-    if global_init is not None:
-        diagnostics.extend(global_init.finish())
-    complete = coverage.finish(compiled, observed, report, counts["failed"])
-    if graphs is not None:
-        # Incomplete levels rest only on the observed edges.
-        basis = (
-            "complete"
-            if report["checks"]["dependency_graph"]["complete"]
-            else "observed_edges"
-        )
-        report["dependencies"] = {
-            "observed": {level: graph.report(basis) for level, graph in graphs.items()},
-            "allowed": {level: graph.report() for level, graph in allowed.items()},
-        }
-    if not complete or counts["failed"]:
-        report["status"] = "incomplete"
-        return 2
-    if report["findings"]:
-        report["status"] = "violations"
-        return 1
-    report["status"] = "passed"
-    return 0
+            report["dependencies"] = {
+                "observed": {level: graph.report(basis) for level, graph in graphs.items()},
+                "allowed": {level: graph.report() for level, graph in allowed.items()},
+            }
+        if not complete or counts["failed"]:
+            report["status"] = "incomplete"
+            return 2
+        if report["findings"]:
+            report["status"] = "violations"
+            return 1
+        report["status"] = "passed"
+        return 0

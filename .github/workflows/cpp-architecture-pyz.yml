@@ -89,8 +89,10 @@ jobs:
             test -n "$site"
             PYTHONPATH="$site" "$python" -m unittest discover -s tests
             # A real analysis: load the bundled libclang, parse, write a report.
+            # The cache directory is fresh for each interpreter; the default
+            # one is shared by all three and would hand back an earlier parse.
             (cd examples/smoke && "$python" gen_compile_db.py)
-            (cd examples/smoke && "$python" "$pyz" --config cpp-arch-check.toml)
+            (cd examples/smoke && "$python" "$pyz" --config cpp-arch-check.toml --cache "$(mktemp -d)")
             "$python" -c "import json; r = json.load(open('examples/smoke/build/report.json')); assert r['status'] == 'passed', r['status']; assert all(v['complete'] for v in r['checks'].values()); print('smoke on', '$version', r['status'])"
           done
 

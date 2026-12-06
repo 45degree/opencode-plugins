@@ -1,19 +1,23 @@
 """The analysis of one translation unit, in the main process or a worker one.
 
-Everything an analysis returns is plain data: the rules observe translation
-units in the main process, where the results of the whole run accumulate.
-Two steps need the live AST of a unit beyond its facts, so they run here.
-The declarations of managed files are copied into snapshots, and the findings
+Everything an analysis returns is plain data, encoded as deflated JSON
+whether or not it crosses a process boundary: the rules observe translation
+units in the main process, and the cache keeps the same bytes.  Two steps
+need the live AST of a unit beyond its facts, so they run here.  The
+declarations of managed files are copied into snapshots, and the findings
 of ``external_definition_declared`` are decided and recorded in call order.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
+import os
+import time
 
 from ..evidence.clang_backend import Analyzer
-from ..evidence.entity_index import Friend, Observation, snapshots
+from ..evidence.entity_index import Friend, Observation, Site, snapshots
 from ..reporting.results import Findings
 from ..rules.entities import external_definitions
 from ..rules.headers.header_isolation import parse_header
+from . import cache
 
 
 # Failures the run reports for the translation unit.  Any other exception is
@@ -21,6 +25,7 @@ from ..rules.headers.header_isolation import parse_header
 _REPORTED = (OSError, ValueError, RuntimeError)
 
 _ANALYZER: Analyzer | None = None
+_STARTED: float | None = None
 
 
 def analyzer() -> Analyzer:
@@ -29,6 +34,18 @@ def analyzer() -> Analyzer:
     if _ANALYZER is None:
         _ANALYZER = Analyzer()
     return _ANALYZER
+
+
+def _started() -> float:
+    """When this process began its first analysis.
+
+    A file modified after that moment may have been read by an analysis
+    before or after the change, so no analysis that entered it is cached.
+    """
+    global _STARTED
+    if _STARTED is None:
+        _STARTED = time.time()
+    return _STARTED
 
 
 @dataclass(frozen=True)
@@ -71,11 +88,45 @@ class Analysis:
     # Decisions of external_definition_declared, made beside the AST.
     findings: Findings = field(default_factory=Findings)
     gaps: list[dict] = field(default_factory=list)
+    # Whether the cache supplied the analysis instead of a parse.
+    reused: bool = False
+
+    def encode(self) -> bytes:
+        """The analysis as deflated JSON, plain data only."""
+        return cache.dumps(
+            {
+                "facts": self.facts,
+                "observations": [
+                    [asdict(item.site), item.usr, item.first]
+                    for item in self.observations
+                ],
+                "friends": [asdict(item) for item in self.friends],
+                "findings": self.findings.calls,
+                "gaps": self.gaps,
+                "error": self.error,
+            }
+        )
+
+    @classmethod
+    def decode(cls, data: bytes, reused: bool = False) -> "Analysis":
+        """The analysis a worker encoded, supplied by the cache when `reused`."""
+        structure = cache.loads(data)
+        return cls(
+            facts=structure["facts"],
+            error=structure["error"],
+            observations=[
+                Observation(Site(**site), usr, first)
+                for site, usr, first in structure["observations"]
+            ],
+            friends=[Friend(**friend) for friend in structure["friends"]],
+            findings=Findings(structure["findings"]),
+            gaps=structure["gaps"],
+            reused=reused,
+        )
 
 
-def analyze(task) -> Analysis:
-    """Analyze one command; the worker of the serial and the parallel path."""
-    command, request = task
+def _analyze(command, request: Request) -> Analysis:
+    """Parse the command and decide what needs its AST."""
     config = request.config
     try:
         facts = analyzer().analyze(
@@ -113,16 +164,61 @@ def analyze(task) -> Analysis:
     return analysis
 
 
-def virtual_unit(task) -> tuple[dict | None, str | None]:
+def analyze(task) -> tuple[bytes, bool]:
+    """Analyze one command; the worker of the serial and the parallel path.
+
+    ``task`` holds the command, what it is analyzed for, the cache and the
+    key of its record, the last two ``None`` without a cache.  Returns the
+    analysis encoded, and whether the cache supplied it instead of a parse.
+    """
+    command, request, store, key = task
+    body = store.load(key) if store is not None else None
+    if body is not None:
+        return body, True
+    started = _started()
+    analysis = _analyze(command, request)
+    body = analysis.encode()
+    # Only a unit that parsed is kept, and only when none of the files it
+    # entered changed since this process started.
+    if (
+        store is not None
+        and analysis.error is None
+        and analysis.facts["ok"]
+        and (files := cache.stamps(analysis.facts["observed"], started)) is not None
+    ):
+        store.store(key, body, files)
+    return body, False
+
+
+def virtual_unit(task) -> tuple[bytes, bool]:
     """Parse a header as the only include of a virtual translation unit.
 
-    ``task`` is the context, the arguments and the header, as
+    ``task`` holds the context, the arguments and the header, as
     :func:`cpp_arch_check.rules.headers.header_isolation.parse_header` takes
-    them.  The facts of the unit come back with no error, or ``None`` and the
-    message of the ``ValueError`` the parse raised.
+    them, then the cache and the key of its record.  Returns the facts of the
+    unit with no error, or ``None`` and the message of the ``ValueError`` the
+    parse raised, encoded; and whether the cache supplied them.
     """
-    context, arguments, header = task
+    (context, arguments, header), store, key = task
+    body = store.load(key) if store is not None else None
+    if body is not None:
+        return body, True
+    started = _started()
     try:
-        return parse_header(analyzer(), context, arguments, header), None
-    except ValueError as error:
-        return None, str(error)
+        facts, error = parse_header(analyzer(), context, arguments, header), None
+    except ValueError as failure:
+        facts, error = None, str(failure)
+    body = cache.dumps({"facts": facts, "error": error})
+    if (
+        store is not None
+        and facts is not None
+        and (files := cache.stamps(_entered(facts, context), started)) is not None
+    ):
+        store.store(key, body, files)
+    return body, False
+
+
+def _entered(facts: dict, context) -> list[str]:
+    """The files a virtual unit entered, without its own in-memory file."""
+    virtual = os.path.realpath(context.virtual)
+    return [name for name in facts["observed"] if name != virtual]

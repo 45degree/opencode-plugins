@@ -62,6 +62,9 @@ class Project:
 
     def check(self, commands, expected_status, *arguments):
         self.write("build/compile_commands.json", json.dumps(commands))
+        # Every check parses for real; a test that exercises the cache says so.
+        if not {"--cache", "--no-cache"} & set(arguments):
+            arguments = ("--no-cache", *arguments)
         run = subprocess.run(
             [
                 sys.executable,

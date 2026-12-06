@@ -1,6 +1,5 @@
 import argparse
 import errno
-from importlib.metadata import version
 import io
 import json
 import os
@@ -9,6 +8,7 @@ import sys
 import tempfile
 import tomllib
 
+from . import tool_version
 from .analysis.runner import run
 from .inputs.config import Config, OutputConflict, parse_config, resolve_path
 from .inputs.ownership import draft_ownership
@@ -75,7 +75,9 @@ def _write_draft(output: Path, text: str) -> None:
         raise
 
 
-def _suggest_ownership(options, config_file: Path, config: Config, jobs: int) -> int:
+def _suggest_ownership(
+    options, config_file: Path, config: Config, jobs: int, cache
+) -> int:
     """Print the draft, or create it where nothing exists yet."""
     draft = draft_ownership(
         config_file,
@@ -83,7 +85,7 @@ def _suggest_ownership(options, config_file: Path, config: Config, jobs: int) ->
         config,
         options.cmake_api,
         jobs=jobs,
-        cache=options.cache,
+        cache=cache / "draft" if cache is not None else None,
     )
     if options.output is None:
         # The draft starts with the configuration verbatim. Translating line
@@ -120,8 +122,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--version",
         action="version",
-        # The distribution name; it differs from the import package name.
-        version=f"%(prog)s {version('45degree-cpp-architecture-checker')}",
+        version=f"%(prog)s {tool_version()}",
     )
     parser.add_argument(
         "--config", required=True, type=Path, help="path to the TOML configuration"
@@ -135,6 +136,21 @@ def main(argv: list[str] | None = None) -> int:
             " the smaller of 4 and the CPU count"
         ),
     )
+    parser.add_argument(
+        "--cache",
+        type=Path,
+        metavar="DIR",
+        help=(
+            "keep each analysis in DIR and reuse it while every file its"
+            " translation unit entered keeps its size and modification time;"
+            " default: .cache/cpp-architecture-checker beside the configuration"
+        ),
+    )
+    parser.add_argument(
+        "--no-cache",
+        action="store_true",
+        help="parse every translation unit and keep no cache",
+    )
     commands = parser.add_subparsers(
         dest="command", metavar="COMMAND", title="commands", required=False
     )
@@ -142,7 +158,7 @@ def main(argv: list[str] | None = None) -> int:
         "suggest-ownership",
         usage=(
             "cpp-arch-check --config CONFIG suggest-ownership [--cmake-api DIR]"
-            " [--output FILE] [--jobs N] [--cache DIR]"
+            " [--output FILE] [--jobs N] [--cache DIR] [--no-cache]"
         ),
         help="draft component and package ownership for undeclared files",
         description=(
@@ -192,10 +208,19 @@ def main(argv: list[str] | None = None) -> int:
         "--cache",
         type=Path,
         metavar="DIR",
+        # Absent, a cache option leaves one given before the command alone.
+        default=argparse.SUPPRESS,
         help=(
-            "reuse cached per-entry facts from DIR while every file the entry"
-            " read keeps its size and modification time"
+            "keep each entry's facts under DIR and reuse them while every file"
+            " the entry read keeps its size and modification time; default:"
+            " .cache/cpp-architecture-checker beside the configuration"
         ),
+    )
+    draft.add_argument(
+        "--no-cache",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="parse every entry and keep no cache",
     )
     options = parser.parse_args(argv)
     drafting = options.command == "suggest-ownership"
@@ -212,9 +237,16 @@ def main(argv: list[str] | None = None) -> int:
         if output == config_file:
             raise OutputConflict("output conflicts with the config")
         config = parse_config(document, config_file, output, allow_empty=drafting)
+        cache = options.cache
+        if cache is None and not options.no_cache:
+            # Beside the configuration: the cache belongs to the project, not
+            # to the directory the command happened to run in.
+            cache = config_file.parent / ".cache" / "cpp-architecture-checker"
         if drafting:
-            return _suggest_ownership(options, config_file, config, jobs)
-        status = run(config, report, jobs)
+            return _suggest_ownership(
+                options, config_file, config, jobs, None if options.no_cache else cache
+            )
+        status = run(config, report, jobs, None if options.no_cache else cache)
     except OutputConflict as error:
         print(f"cpp-arch-check: {error}", file=sys.stderr)
         return 2

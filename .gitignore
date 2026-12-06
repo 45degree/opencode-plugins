@@ -5,6 +5,8 @@
 
 .pixi/
 __pycache__/
+# Analyses the check keeps beside a configuration.
+.cache/
 *.pyc
 dist/
 build/

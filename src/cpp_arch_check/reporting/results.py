@@ -26,8 +26,9 @@ class Findings:
     report then do not depend on the number of processes.
     """
 
-    def __init__(self):
-        self.calls: list[tuple] = []
+    def __init__(self, calls=()):
+        # (rule, component, point, message, evidence, entries, subject) per call.
+        self.calls: list[tuple] = [tuple(call) for call in calls]
 
     def finding(
         self,

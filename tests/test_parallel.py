@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import time
 import unittest
 
 try:
@@ -14,6 +15,7 @@ except ImportError:  # discovered from the repository root
 
 from cpp_arch_check import cli
 from cpp_arch_check.analysis import worker
+from cpp_arch_check.analysis.pipeline import Pipeline
 
 
 TESTS = Path(__file__).resolve().parent
@@ -28,6 +30,23 @@ def crashing_main(config, jobs):
     """Run a check whose workers die; the crash test runs this in a child."""
     worker.analyze = _crash
     return cli.main(["--config", config, "--jobs", jobs])
+
+
+def _process(task):
+    """The process that runs a task; the wait lets a second worker take one."""
+    time.sleep(0.2)
+    return os.getpid()
+
+
+class PipelineTest(unittest.TestCase):
+    def test_more_than_one_job_runs_the_analyses_in_other_processes(self):
+        with Pipeline(1) as pipeline:
+            results = [result for _, result in pipeline.run(_process, range(2))]
+        self.assertEqual(results, [os.getpid()] * 2)
+        with Pipeline(2) as pipeline:
+            results = {result for _, result in pipeline.run(_process, range(4))}
+        self.assertNotIn(os.getpid(), results)
+        self.assertEqual(len(results), 2)
 
 
 class ParallelCheckTest(unittest.TestCase):
@@ -147,6 +166,8 @@ sources = ["forced.cpp"]
                 "cpp_arch_check.cli",
                 "--config",
                 str(self.project.root / "cpp-arch-check.toml"),
+                # The cache would hand the same bytes to every run.
+                "--no-cache",
                 *arguments,
             ],
             cwd=self.project.root,

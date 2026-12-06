@@ -14,6 +14,7 @@ import multiprocessing
 import os
 from pathlib import Path
 
+from .. import tool_version
 from .cindex_compat import cindex
 from .clang_backend import Analyzer
 from ..inputs.compilation import analysis_arguments
@@ -231,9 +232,10 @@ def entry_facts(task) -> EntryFacts:
     )
 
 
-def _entry_key(source: Path, directory, arguments) -> str:
+def _entry_key(tool: str, source: Path, directory, arguments) -> str:
+    """The key of an entry's record: what collects the facts, and the parse."""
     digest = hashlib.sha1()
-    for part in (str(source), str(directory), *(arguments or ())):
+    for part in (tool, str(source), str(directory), *(arguments or ())):
         digest.update(part.encode("utf-8", "surrogateescape"))
         digest.update(b"\0")
     return digest.hexdigest()
@@ -347,7 +349,9 @@ def collect(tasks, jobs: int = 1, cache=None) -> DraftFacts:
             failures.append(_failed(index, source, error))
             continue
         prepared.append((index, source, directory, argv))
-    keys = [(task, _entry_key(task[1], task[2], task[3])) for task in prepared]
+    # A rebuilt tool or another Clang may collect other facts from one entry.
+    tool = f"{tool_version()} {analyzer.version}" if prepared else ""
+    keys = [(task, _entry_key(tool, task[1], task[2], task[3])) for task in prepared]
     entries: dict[str, EntryFacts] = {}
     pending = []
     seen = set()
