@@ -19,14 +19,17 @@ from ..rules.dependencies.cycles import (
     record_cycle_edges,
 )
 from ..rules.dependencies.graph import allowed_graphs, observed_graphs
+from ..rules.entities.external_definitions import RULE as EXTERNAL_DEFINITIONS
 from ..rules.entities.global_initialization import RULE as GLOBAL_INITIALIZATION
 from ..rules.entities.global_initialization import GlobalInitializationCheck
 from ..rules.headers.header_isolation import check_header_isolation
 from ..rules.headers.include_guards import IncludeGuardCheck
 from ..rules.headers.own_header import check_own_header
 from ..rules.headers.transitive_include import TransitiveIncludeCheck
+from . import worker
 from .entity_checks import EntityChecks
 from .hints import HintFacts, report as hints_report
+from .pipeline import Pipeline
 
 
 # Production edges serve multiple checks and hints, but are recorded once.
@@ -39,10 +42,14 @@ _EDGE_CHECKS = {
 }
 
 
-def run(config: Config, report: dict) -> int:
-    from ..evidence.clang_backend import Analyzer
+def run(config: Config, report: dict, jobs: int = 1) -> int:
+    """Check the compilation database; `jobs` processes analyze the units."""
+    with Pipeline(jobs) as pipeline:
+        return _run(config, report, pipeline)
 
-    analyzer = Analyzer()
+
+def _run(config: Config, report: dict, pipeline: Pipeline) -> int:
+    analyzer = worker.analyzer()
     report["clang_version"] = analyzer.version
     commands, invalid, excluded = load_commands(
         config, analyzer.resource_dir, analyzer.target
@@ -106,26 +113,37 @@ def run(config: Config, report: dict) -> int:
         coverage["own_header_first"].headers.clear()
     compiled, observed = set(), set()
     analyzed, entered = [], []
+    # What every translation unit is analyzed for, in this process or a worker.
+    request = worker.Request(
+        config=config,
+        owners=owners,
+        external_definitions=EXTERNAL_DEFINITIONS in checks,
+        headers=frozenset(map(str, headers)),
+        clients=frozenset(clients),
+        layout_files=frozenset(map(str, layout.layout_files)),
+        roles=entities.roles,
+        records=entities.records,
+        use_files=frozenset(map(str, entities.use_files)),
+        global_objects=global_init is not None,
+        pragma_files=global_init.pragma_files if global_init else frozenset(),
+        naming=frozenset(naming_headers),
+        entry=conventions.entry,
+        reference_files=frozenset(map(str, hints.reference_files))
+        if hints
+        else frozenset(),
+        literal_files=frozenset(map(str, hints.literal_files))
+        if hints
+        else frozenset(),
+    )
 
-    for command in commands:
+    analyses = pipeline.map(
+        worker.analyze, ((command, request) for command in commands)
+    )
+    for command, analysis in zip(commands, analyses):
         try:
-            facts = analyzer.analyze(
-                command.directory,
-                command.arguments,
-                headers,
-                clients,
-                command.source in config.own_headers,
-                layout.layout_files,
-                entities.roles,
-                records=entities.records,
-                use_files=entities.use_files,
-                global_objects=global_init is not None,
-                pragma_files=global_init.pragma_files if global_init else frozenset(),
-                naming=naming_headers,
-                entry=conventions.entry,
-                reference_files=hints.reference_files if hints else (),
-                literal_files=hints.literal_files if hints else (),
-            )
+            if analysis.error is not None:
+                raise ValueError(analysis.error)
+            facts = analysis.facts
             diagnostics.extend(
                 {
                     **item,
@@ -192,8 +210,8 @@ def run(config: Config, report: dict) -> int:
         if global_init is not None:
             diagnostics.extend(global_init.observe(command, facts, files, results))
         layout.run(facts, command.entries, results)
-        diagnostics.extend(entities.observe(command, facts, results))
-        del facts
+        diagnostics.extend(entities.observe(command, analysis, results))
+        del facts, analysis
 
     if transitive is not None:
         diagnostics.extend(transitive.finish())
@@ -238,14 +256,18 @@ def run(config: Config, report: dict) -> int:
     if "header_isolation" in checks:
         diagnostics.extend(
             check_header_isolation(
-                config, analyzer, analyzed, results, coverage["header_isolation"]
+                config,
+                pipeline.parse,
+                analyzed,
+                results,
+                coverage["header_isolation"],
             )
         )
     if procedural_interface.RULE in checks:
         diagnostics.extend(
             procedural_interface.check(
                 config,
-                analyzer,
+                pipeline.parse,
                 entered,
                 observed,
                 results,

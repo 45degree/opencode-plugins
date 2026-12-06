@@ -75,11 +75,8 @@ def _write_draft(output: Path, text: str) -> None:
         raise
 
 
-def _suggest_ownership(options, config_file: Path, config: Config) -> int:
+def _suggest_ownership(options, config_file: Path, config: Config, jobs: int) -> int:
     """Print the draft, or create it where nothing exists yet."""
-    jobs = options.jobs if options.jobs is not None else min(4, os.cpu_count() or 1)
-    if jobs < 1:
-        raise ValueError("--jobs must be at least 1")
     draft = draft_ownership(
         config_file,
         config_file.read_bytes().decode("utf-8"),
@@ -129,6 +126,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--config", required=True, type=Path, help="path to the TOML configuration"
     )
+    parser.add_argument(
+        "--jobs",
+        type=int,
+        metavar="N",
+        help=(
+            "analyze translation units in N parallel processes; default:"
+            " the smaller of 4 and the CPU count"
+        ),
+    )
     commands = parser.add_subparsers(
         dest="command", metavar="COMMAND", title="commands", required=False
     )
@@ -175,6 +181,8 @@ def main(argv: list[str] | None = None) -> int:
         "--jobs",
         type=int,
         metavar="N",
+        # Absent, the option leaves a --jobs given before the command alone.
+        default=argparse.SUPPRESS,
         help=(
             "parse compile entries in N parallel processes; default:"
             " the smaller of 4 and the CPU count"
@@ -194,6 +202,9 @@ def main(argv: list[str] | None = None) -> int:
     output = None
     report = _new_report()
     try:
+        jobs = options.jobs if options.jobs is not None else min(4, os.cpu_count() or 1)
+        if jobs < 1:
+            raise ValueError("--jobs must be at least 1")
         config_file = options.config.resolve()
         with config_file.open("rb") as stream:
             document = tomllib.load(stream)
@@ -202,8 +213,8 @@ def main(argv: list[str] | None = None) -> int:
             raise OutputConflict("output conflicts with the config")
         config = parse_config(document, config_file, output, allow_empty=drafting)
         if drafting:
-            return _suggest_ownership(options, config_file, config)
-        status = run(config, report)
+            return _suggest_ownership(options, config_file, config, jobs)
+        status = run(config, report, jobs)
     except OutputConflict as error:
         print(f"cpp-arch-check: {error}", file=sys.stderr)
         return 2

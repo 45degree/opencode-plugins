@@ -6,6 +6,7 @@ borrows the compile context of the translation units entering the header.
 
 from collections import defaultdict
 from dataclasses import dataclass
+from itertools import islice
 from pathlib import Path
 
 from ...inputs.compilation import Command, input_language
@@ -93,7 +94,11 @@ def context_of(command: Command) -> Context | None:
 
 
 def parse_header(analyzer, context: Context, arguments: tuple[str, ...], header: Path):
-    """Parse `header` as the only include of a virtual unit under `arguments`."""
+    """Parse `header` as the only include of a virtual unit under `arguments`.
+
+    Returns the facts of the virtual unit (see ``_Translation.isolation``) and
+    raises ``ValueError`` when libclang cannot load it.
+    """
     unit = analyzer.translation_unit(
         arguments, context.directory, [(context.virtual, f'#include "{header}"\n')]
     )
@@ -149,14 +154,29 @@ def gap(code, header, message, entries=()):
     return diagnostic
 
 
+def _needs_confirmation(outcome: tuple, header, preincludes) -> bool:
+    """Whether a header that failed on its own gets parsed with its preincludes."""
+    facts, _ = outcome
+    if not preincludes or facts is None or facts["ok"]:
+        return False
+    return str(header) in facts["observed"]
+
+
 def check_header_isolation(
     config: Config,
-    analyzer,
+    parse,
     analyzed: list[tuple[Command, list[str]]],
     results: Results,
     coverage: RuleCoverage,
 ) -> list[dict]:
-    """Use virtual parses as coverage; a successful client parse alone is insufficient."""
+    """Use virtual parses as coverage; a successful client parse alone is insufficient.
+
+    ``parse`` takes ``(context, arguments, header)`` requests, as
+    :func:`parse_header` does, and returns an iterator over their results in
+    request order: the facts of the virtual unit with no error, or ``None``
+    and the message of the ``ValueError`` the parse raised.  It is pulled
+    while the headers are judged, so that the pool keeps parsing ahead.
+    """
     headers = {
         header
         for header, owner in config.headers.items()
@@ -173,6 +193,13 @@ def check_header_isolation(
         entries[context.key].extend(command.entries)
         for header in headers.intersection(map(Path, observed)):
             observers[header].add(context.key)
+    # Results are pulled while the headers are judged, one header at a time,
+    # so no more of them wait in memory than the workers hold in flight.
+    stripped = parse(
+        (contexts[key], contexts[key].stripped, header)
+        for header in sorted(headers)
+        for key in sorted(observers[header])
+    )
     verified, diagnostics = set(), []
     for header in sorted(headers):
         if not observers[header]:
@@ -185,13 +212,27 @@ def check_header_isolation(
                 )
             )
             continue
-        checked = True
-        for key in sorted(observers[header]):
+        keys = sorted(observers[header])
+        outcomes = dict(zip(keys, islice(stripped, len(keys))))
+        # A header that failed on its own is parsed again with the forced
+        # preincludes of its client, which confirms that they are what it relies on.
+        confirm = [
+            key
+            for key in keys
+            if _needs_confirmation(outcomes[key], header, contexts[key].preincludes)
+        ]
+        forced = dict(
+            zip(
+                confirm,
+                parse((contexts[key], contexts[key].full, header) for key in confirm),
+            )
+        )
+        complete = True
+        for key in keys:
             context = contexts[key]
-            try:
-                stripped = parse_header(analyzer, context, context.stripped, header)
-            except ValueError as error:
-                checked = False
+            facts, error = outcomes[key]
+            if error is not None:
+                complete = False
                 diagnostics.append(
                     gap(
                         "header_isolation_failed",
@@ -201,9 +242,9 @@ def check_header_isolation(
                     )
                 )
                 continue
-            if str(header) not in stripped["observed"]:
+            if str(header) not in facts["observed"]:
                 # Nothing was entered, so there is no evidence about the header.
-                checked = False
+                complete = False
                 diagnostics.append(
                     gap(
                         "header_isolation_failed",
@@ -213,15 +254,14 @@ def check_header_isolation(
                     )
                 )
                 continue
-            if stripped["ok"]:
+            if facts["ok"]:
                 continue
             kind, full = "include_order", None
             if context.preincludes:
                 # Confirm that the forced preinclude is what makes it parse.
-                try:
-                    forced = parse_header(analyzer, context, context.full, header)
-                except ValueError as error:
-                    checked = False
+                with_preincludes, error = forced[key]
+                if error is not None:
+                    complete = False
                     diagnostics.append(
                         gap(
                             "header_isolation_failed",
@@ -231,11 +271,10 @@ def check_header_isolation(
                             entries[key],
                         )
                     )
-                else:
-                    if forced["ok"]:
-                        kind, full = "forced_include", forced
-            report_finding(config, results, header, kind, stripped, entries[key], full)
-        if checked:
+                elif with_preincludes["ok"]:
+                    kind, full = "forced_include", with_preincludes
+            report_finding(config, results, header, kind, facts, entries[key], full)
+        if complete:
             verified.add(header)
     coverage.sources = set()
     coverage.headers = headers

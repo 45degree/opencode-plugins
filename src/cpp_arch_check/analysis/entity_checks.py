@@ -82,20 +82,24 @@ class EntityChecks:
                 (use, list(entries)) for use in facts.get("references", ())
             )
 
-    def observe(self, command, facts, results):
+    def observe(self, command, analysis, results):
         if not self.roles:
             return []
-        # The shared index retains snapshots, never the live translation unit.
-        self.index.observe(command, facts)
+        context = context_of(command)
+        # The index keeps the snapshots taken beside the AST, never the unit.
+        self.index.observe(
+            context, command.entries, analysis.observations, analysis.friends
+        )
+        facts = analysis.facts
         if self.redeclarations:
             local_redeclarations.record_uses(
-                self.config, facts, command.entries, context_of(command), self.uses
+                self.config, facts, command.entries, context, self.uses
             )
         unresolved = list(facts.get("entity_gaps", ()))
-        if external_definitions.RULE in self.config.checks:
-            unresolved.extend(
-                external_definitions.check(self.config, facts, command.entries, results)
-            )
+        # The findings were decided in the analysis, where the AST was alive;
+        # they are recorded here, where the serial run decides them.
+        results.replay(analysis.findings)
+        unresolved.extend(analysis.gaps)
         diagnostics = []
         for gap in unresolved:
             for rule in self.entity_rules:

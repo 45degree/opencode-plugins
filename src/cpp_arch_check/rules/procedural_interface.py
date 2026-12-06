@@ -8,6 +8,7 @@ in a compile context that a C client really uses.
 """
 
 from collections import defaultdict
+from itertools import islice
 from pathlib import Path
 
 from ..inputs.compilation import Command
@@ -18,7 +19,6 @@ from .headers.header_isolation import (
     Context,
     DIAGNOSTIC_LIMIT,
     context_of,
-    parse_header,
 )
 
 
@@ -149,16 +149,17 @@ def gap(code, header, message, entries=()):
 
 
 def _verify_as_c(
-    config: Config, analyzer, header, context, entries, results, diagnostics
+    config: Config, header, context, entries, results, diagnostics, outcome
 ) -> bool:
     """Check `header` as the only include of a virtual C unit under `context`.
 
+    ``outcome`` is the result of that parse: the facts of the unit with no
+    error, or ``None`` and the message of the ``ValueError`` it raised.
     Records a finding when the header fails as C and a gap when the parse says
     nothing about the header; returns whether the parse was conclusive.
     """
-    try:
-        stripped = parse_header(analyzer, context, context.stripped, header)
-    except ValueError as error:
+    stripped, error = outcome
+    if error is not None:
         diagnostics.append(
             gap(
                 "c_parse_failed",
@@ -216,7 +217,7 @@ def _verify_as_c(
 
 def check(
     config: Config,
-    analyzer,
+    parse,
     entered: list[tuple[Command, list[str]]],
     observed: set[Path],
     results: Results,
@@ -227,6 +228,11 @@ def check(
     `entered` holds (command, observed files) for every compile command whose
     translation unit was read, successful or not: a C client that fails on the
     header is still the context that shows why the header is not C.
+    ``parse`` takes ``(context, arguments, header)`` requests and returns an
+    iterator over their results in request order: the facts of the virtual
+    unit with no error, or ``None`` and the message of the ``ValueError`` it
+    raised.  It is pulled while the headers are judged, so that the pool
+    keeps parsing ahead.
     """
     check_mapping(config, results)
     interfaces = selected(config)
@@ -243,6 +249,11 @@ def check(
         entries[context.key].extend(command.entries)
         for header in headers.intersection(map(Path, files)):
             observers[header].add(context.key)
+    parses = parse(
+        (contexts[key], contexts[key].stripped, header)
+        for header in sorted(headers)
+        for key in sorted(observers[header])
+    )
     verified, diagnostics = set(), []
     for header in sorted(headers):
         if not observers[header]:
@@ -255,17 +266,20 @@ def check(
                 )
             )
             continue
+        keys = sorted(observers[header])
+        # The results of one header are judged before the next ones are pulled.
+        outcomes = dict(zip(keys, islice(parses, len(keys))))
         conclusive = [
             _verify_as_c(
                 config,
-                analyzer,
                 header,
                 contexts[key],
                 entries[key],
                 results,
                 diagnostics,
+                outcomes[key],
             )
-            for key in sorted(observers[header])
+            for key in keys
         ]
         if all(conclusive):
             verified.add(header)

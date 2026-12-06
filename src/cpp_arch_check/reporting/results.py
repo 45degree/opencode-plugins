@@ -17,6 +17,33 @@ def location_key(item: dict) -> tuple:
     return tuple(item.get(key, 0) for key in _LOCATION_FIELDS)
 
 
+class Findings:
+    """The finding calls of one analysis, kept in call order.
+
+    A finding is decided beside the AST it reads, so the worker process that
+    parses a translation unit records its calls here.  The main process
+    replays them where the serial run makes them; evidence merges and the
+    report then do not depend on the number of processes.
+    """
+
+    def __init__(self):
+        self.calls: list[tuple] = []
+
+    def finding(
+        self,
+        rule: str,
+        component: str | None,
+        point: dict,
+        message: str,
+        evidence: dict,
+        entries: list[int],
+        subject: str = "",
+    ) -> None:
+        self.calls.append(
+            (rule, component, point, message, evidence, list(entries), subject)
+        )
+
+
 @dataclass
 class Results:
     findings: dict[tuple, dict] = field(default_factory=dict)
@@ -53,6 +80,11 @@ class Results:
                 existing["compile_entries"].extend(entries)
                 return
         finding["evidence"].append({**evidence, "compile_entries": list(entries)})
+
+    def replay(self, findings: Findings) -> None:
+        """Record the calls of `findings` in their order."""
+        for call in findings.calls:
+            self.finding(*call)
 
     def include_edge(
         self, source: str, target: str, include: dict, entries: list[int]

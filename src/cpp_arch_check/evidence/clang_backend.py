@@ -1,7 +1,6 @@
 from collections import defaultdict
 from ctypes import POINTER, Structure, byref, c_char_p, c_int, c_uint, c_void_p
 from ctypes.util import find_library
-from functools import lru_cache
 import ctypes
 import os
 from pathlib import Path
@@ -551,9 +550,11 @@ class _Translation:
         # Resolved paths of the files whose entity declarations are collected.
         self.tracked = tracked or {}
         self.records = records
-        self.path = lru_cache(maxsize=None)(
-            lambda name: str((directory / name).resolve())
-        )
+        # Resolved paths of the files the unit names, each resolved once.  The
+        # cache is a plain dictionary: a function bound to this object by a
+        # closure would form a reference cycle, and the AST would wait for a
+        # cyclic collection instead of leaving with the unit.
+        self._paths: dict[str, str] = {}
         self.main = self.path(unit.spelling)
         self.includes = []
         self.chains = defaultdict(list)
@@ -565,6 +566,14 @@ class _Translation:
         self.layout_usings = []
         # String literals written in declared test drivers, for advisory hints.
         self.literals = []
+
+    def path(self, name):
+        """The resolved path of a file the unit names."""
+        try:
+            return self._paths[name]
+        except KeyError:
+            path = self._paths[name] = str((self.directory / name).resolve())
+            return path
 
     def position(self, location):
         file = location.file

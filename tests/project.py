@@ -1,9 +1,15 @@
 import json
+import os
 from pathlib import Path
 import shlex
 import subprocess
 import sys
 import tempfile
+
+
+# One process keeps the suite fast; CPP_ARCH_CHECK_TEST_JOBS runs every check
+# through the parallel path instead, to compare it with the serial one.
+JOBS = os.environ.get("CPP_ARCH_CHECK_TEST_JOBS", "1")
 
 
 class Project:
@@ -54,7 +60,7 @@ class Project:
             }
         return {"directory": "..", "file": file, "arguments": arguments, **extra}
 
-    def check(self, commands, expected_status):
+    def check(self, commands, expected_status, *arguments):
         self.write("build/compile_commands.json", json.dumps(commands))
         run = subprocess.run(
             [
@@ -63,6 +69,9 @@ class Project:
                 "cpp_arch_check.cli",
                 "--config",
                 str(self.root / "cpp-arch-check.toml"),
+                "--jobs",
+                JOBS,
+                *arguments,
             ],
             cwd=self.root,
             capture_output=True,

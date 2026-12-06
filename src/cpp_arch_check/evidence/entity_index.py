@@ -3,8 +3,9 @@
 Rules about declarations and definitions (component properties 2, 3 and 4,
 friends, private entities and protocol classes) need to find, for an entity
 seen in one translation unit, where the other units declare or define it and
-which component claims it.  The Clang AST of a translation unit is released as
-soon as its facts are consumed, so this module keeps plain snapshots only.
+which component claims it.  The Clang AST of a translation unit is released
+as soon as its facts are consumed, so this module keeps plain snapshots only:
+:func:`snapshots` takes them, :class:`EntityIndex` keeps them.
 
 An observation made in one translation unit is associated with one made in
 another only when they name the same entity (Clang identity), have the same
@@ -289,6 +290,25 @@ class Friend:
         self.contexts.setdefault(context, []).extend(entries)
 
 
+@dataclass(frozen=True, slots=True)
+class Observation:
+    """One declaration as a translation unit showed it.
+
+    `site` is the snapshot of the written declaration.  ``usr`` and ``first``
+    are the identities this unit gave it: the first unit that saw the written
+    declaration may name the entity's first declaration differently.
+    """
+
+    site: Site
+    usr: str
+    first: str
+
+    @property
+    def key(self) -> tuple:
+        """The written declaration, as the index tells sites apart."""
+        return self.site.file, self.site.location["offset"], self.site.kind
+
+
 def _normalize(type_: str) -> str:
     # C spells an empty parameter list as (void) and C++ as ().
     return type_.replace("(void)", "()")
@@ -323,12 +343,53 @@ def snapshot(declaration: Declaration, language: str, component: str) -> Site:
     )
 
 
+def snapshots(
+    command: Command, facts: EntityFacts, owners: dict[str, str]
+) -> tuple[list[Observation], list[Friend]]:
+    """Copy what a translation unit shows in managed files into plain data.
+
+    Called while the unit is alive; the observations and friends then outlive
+    it.  ``owners`` maps every managed file to its component.
+    """
+    language = context_of(command).language
+    observations = [
+        Observation(
+            snapshot(declaration, language, owners[declaration.point["file"]]),
+            declaration.usr,
+            declaration.first,
+        )
+        for declaration in facts.declarations
+    ]
+    friends = []
+    for grant in facts.friends:
+        point = grant.location
+        if point["file"] not in owners:
+            continue
+        friends.append(
+            Friend(
+                location=dict(point),
+                granter=grant.granter,
+                granter_name=grant.granter_name,
+                component=owners[point["file"]],
+                target_usr=grant.target_usr,
+                target_first=grant.target_first,
+                target_name=grant.target_name,
+                target_kind=grant.target_kind,
+                target_type=grant.target_type,
+                target_canonical_type=_normalize(grant.target_canonical_type),
+                language=grant.linkage_spec or language,
+            )
+        )
+    return observations, friends
+
+
 class EntityIndex:
     """Declarations of every analyzed translation unit, keyed by entity identity.
 
-    The index owns no AST: :meth:`observe` copies the facts of a unit into
-    sites and the unit is released afterwards.  Lookups return sites that are
-    related by identity and verified to be the same entity.
+    The index owns no AST: :func:`snapshots` copies the facts of a unit into
+    observations while it is alive, and :meth:`observe` adds them to the
+    sites.  Lookups return sites that are related by identity and verified to
+    be the same entity.
     """
 
     def __init__(self, config):
@@ -340,52 +401,39 @@ class EntityIndex:
         self._keys: dict[str, set[Site]] = defaultdict(set)
         self.friends: dict[tuple, Friend] = {}
 
-    def observe(self, command: Command, facts: dict) -> None:
-        """Record the declarations a translation unit shows in managed files."""
-        entity_facts: EntityFacts | None = facts.get("entities")
-        if entity_facts is None:
-            return
-        context = context_of(command)
-        for declaration in entity_facts.declarations:
-            point = declaration.point
-            key = (point["file"], point["offset"], declaration.kind)
-            site = self.sites.get(key)
+    def observe(
+        self,
+        context: Context,
+        entries: list[int],
+        observations: list[Observation],
+        friends: list[Friend],
+    ) -> None:
+        """Record what translation units compiled under `context` showed.
+
+        ``observations`` and ``friends`` are the :func:`snapshots` of one unit
+        that the compile entries ``entries`` analyzed.
+        """
+        entries = list(entries)
+        for observation in observations:
+            site = self.sites.get(observation.key)
             if site is None:
-                site = snapshot(
-                    declaration, context.language, self.owners[point["file"]]
-                )
-                self.sites[key] = site
+                self.sites[observation.key] = site = observation.site
             # The first declaration of the entity may differ between units.
-            for identity in (declaration.usr, declaration.first):
+            for identity in (observation.usr, observation.first):
                 self._keys[identity].add(site)
-            site.add(context, list(command.entries))
-        for grant in entity_facts.friends:
-            point = grant.location
-            if point["file"] not in self.owners:
-                continue
+            site.add(context, entries)
+        for friend in friends:
+            point = friend.location
             key = (
                 point["file"],
                 point["offset"],
-                grant.target_kind,
-                grant.target_usr,
+                friend.target_kind,
+                friend.target_usr,
             )
-            friend = self.friends.get(key)
-            if friend is None:
-                friend = Friend(
-                    location=dict(point),
-                    granter=grant.granter,
-                    granter_name=grant.granter_name,
-                    component=self.owners[point["file"]],
-                    target_usr=grant.target_usr,
-                    target_first=grant.target_first,
-                    target_name=grant.target_name,
-                    target_kind=grant.target_kind,
-                    target_type=grant.target_type,
-                    target_canonical_type=_normalize(grant.target_canonical_type),
-                    language=grant.linkage_spec or context.language,
-                )
-                self.friends[key] = friend
-            friend.add(context, list(command.entries))
+            known = self.friends.get(key)
+            if known is None:
+                self.friends[key] = known = friend
+            known.add(context, entries)
 
     def related(self, site: Site) -> list[Site]:
         """Return the sites whose own or first identity equals one of `site`'s."""

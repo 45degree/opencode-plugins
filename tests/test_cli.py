@@ -5,6 +5,8 @@ import sys
 import tempfile
 import unittest
 
+from project import JOBS
+
 
 class CLITest(unittest.TestCase):
     def setUp(self):
@@ -52,6 +54,8 @@ class CLITest(unittest.TestCase):
                 "cpp_arch_check.cli",
                 "--config",
                 str(self.root / "cpp-arch-check.toml"),
+                "--jobs",
+                JOBS,
             ],
             cwd=self.temporary.name,
             capture_output=True,
