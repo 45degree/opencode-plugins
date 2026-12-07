@@ -104,7 +104,7 @@ sources = ["src/core.t.cpp"]
 enabled = true
 ```
 
-`hints`：`unnecessary_includes`、`header_coupling`、`multiple_public_classes`、`interface_differences`、`test_resources`、`reachability`，都支持 `components` 限定。
+`hints`：`unnecessary_includes`、`header_coupling`、`multiple_public_classes`、`interface_differences`、`test_resources`、`reachability`，都支持 `components` / `except_components`。
 
 ## 配置类常见坑
 
@@ -113,4 +113,3 @@ enabled = true
 3. 把生成代码、第三方库登记成受管组件 → 命名/布局规则大规模误报；应 `exclude_dirs` 或标成 `third_party` / `legacy`。
 4. 为了让检查通过而关规则或把文件排除 → 报告"干净"但没检查任何东西；缩小范围要写进 `setup-notes.md`。
 5. 只看 `findings` 不看 `checks.*.complete` 与 `diagnostics` → 把覆盖缺口当成通过。
-6. 旧版 pyz 不认识 `except_components`（报未知键）→ 先更新 release 的 pyz；同时确认该构建支持编译器默认 include 路径探测。
