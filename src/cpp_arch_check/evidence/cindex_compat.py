@@ -20,6 +20,42 @@ _main_file = None
 _directory = None
 
 
+_kind_from_id = getattr(cindex.CursorKind, "from_id", None) or cindex.CursorKind.from_value
+
+
+def children(cursor, unit):
+    """The children of `cursor`, as the bindings list them.
+
+    The bindings check every child for null and build a callback for each
+    call; a walk over the nodes of a large unit pays for neither.
+    """
+    found = []
+    cindex.conf.lib.clang_visitChildren(cursor, _KEEP, found)
+    for child in found:
+        # Tokens of a child come from the unit, which must outlive it.
+        child._tu = unit
+    return found
+
+
+def _keep(child, parent, found):
+    found.append(child)
+    return 1
+
+
+_KEEP = cindex.cursor_visit_callback(_keep)
+
+
+_kinds: dict[int, object] = {}
+
+
+def kind_from(value: int):
+    """The cursor kind whose libclang value is `value`; the same object each time."""
+    kind = _kinds.get(value)
+    if kind is None:
+        kind = _kinds[value] = _kind_from_id(value)
+    return kind
+
+
 def set_file_order(order, main=None, directory=None):
     """Set the include-order fallback used by older libclang builds."""
     global _file_order, _main_file, _directory

@@ -43,7 +43,12 @@ class EntityChecks:
             if self.boundaries
             else None
         )
-        self.uses = []
+        self.private = (
+            component_boundaries.PrivateConventions(config, owners)
+            if self.boundaries
+            else None
+        )
+        self.uses = local_redeclarations.Uses()
         self.private_uses = []
 
         if self.entity_rules or self.redeclarations or self.boundaries:
@@ -78,9 +83,14 @@ class EntityChecks:
     def observe_private_access(self, facts, entries, results):
         if self.boundary_scan is not None:
             self.boundary_scan.run(facts, entries, results)
-            self.private_uses.extend(
-                (use, list(entries)) for use in facts.get("references", ())
-            )
+            # Only a reference that may name a private entity is kept for the
+            # judgement; the index it needs is complete after the last unit.
+            if not self.private.vacuous:
+                self.private_uses.extend(
+                    (use, list(entries))
+                    for use in facts.get("references", ())
+                    if self.private.protects(use)
+                )
 
     def observe(self, command, analysis, results):
         if not self.roles:

@@ -12,7 +12,7 @@ from itertools import islice
 from pathlib import Path
 import re
 
-from .cindex_compat import cindex, specialized_template
+from .cindex_compat import children, cindex, kind_from, specialized_template
 
 
 K = cindex.CursorKind
@@ -59,6 +59,7 @@ _IGNORED = {
     K.MODULE_IMPORT_DECL,
 }
 _CONTAINERS = {K.NAMESPACE, K.LINKAGE_SPEC, K.FRIEND_DECL}
+_CONTAINER_IDS = frozenset(kind.value for kind in _CONTAINERS)
 _SPECIALIZABLE = RECORDS | {K.FUNCTION_DECL, K.CXX_METHOD, K.VAR_DECL, K.UNEXPOSED_DECL}
 _WITH_RESULT = {
     K.FUNCTION_DECL,
@@ -239,7 +240,7 @@ def _tokens(translation, start: cindex.SourceLocation, span: int, count: int):
     try:
         path = translation.path(start.file.name)
         end = min(start.offset + span, Path(path).stat().st_size)
-        extent = translation.unit.get_extent(start.file.name, (start.offset, end))
+        extent = translation.extent(start.file, start.offset, end)
         return list(islice(translation.unit.get_tokens(extent=extent), count))
     except (OSError, ValueError, RuntimeError):
         return None
@@ -474,19 +475,26 @@ def _collect(
     gaps = []
     friends = []
     root = translation.unit.cursor
-    pending = [(node, (), None) for node in reversed(list(root.get_children()))]
+    # Each node costs two libclang calls, for its location and its file, before
+    # a node of a file that is not tracked is dropped.
+    kind_of, location_of = translation.kind_of, translation.analyzer.cursor_location
+    pending = [(node, (), None) for node in reversed(children(root, translation.unit))]
     languages = {}
     text = _Text(translation)
     sequence = 0
     while pending:
         cursor, enclosing, spec = pending.pop()
-        kind = cursor.kind
-        at = cursor.location
-        if at.file is None:
+        kind_id = kind_of(cursor)
+        at = location_of(cursor)
+        file = translation.file_at(at)
+        if file is None:
             continue
-        file = translation.path(at.file.name)
+        if file not in tracked and kind_id not in _CONTAINER_IDS:
+            continue
+        kind = kind_from(kind_id)
+        point = translation.point_here(file)
         if kind == K.LINKAGE_SPEC:
-            key = (file, at.offset)
+            key = (file, point["offset"])
             if key not in languages:
                 languages[key] = _linkage_language(translation, cursor)
             spec = languages[key]
@@ -498,14 +506,14 @@ def _collect(
         if kind in _CONTAINERS:
             pending.extend(
                 (child, enclosing, spec)
-                for child in reversed(list(cursor.get_children()))
+                for child in reversed(children(cursor, translation.unit))
             )
         if file not in tracked or kind in _IGNORED:
             continue
         if kind in RECORDS:
             pending.extend(
                 (child, (*enclosing, cursor.get_usr()), spec)
-                for child in reversed(list(cursor.get_children()))
+                for child in reversed(children(cursor, translation.unit))
             )
         if cursor.linkage.name != EXTERNAL:
             continue
@@ -516,7 +524,7 @@ def _collect(
             if cursor.is_definition():
                 gaps.append(
                     {
-                        **translation.position(at),
+                        **point,
                         "message": f"{kind.name} is an unsupported external definition.",
                     }
                 )
@@ -547,7 +555,7 @@ def _collect(
                 kind=kind.name,
                 definition=_is_definition(cursor, kind, enclosing),
                 role=tracked[file],
-                point=translation.position(at),
+                point=point,
                 at=at,
                 type=cursor.type.spelling,
                 result_type=cursor.result_type.spelling if kind in _WITH_RESULT else "",

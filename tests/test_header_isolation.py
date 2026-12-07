@@ -58,6 +58,54 @@ sources = ["client.cpp"]
         self.assertEqual(report["findings"], [])
         self.assertEqual(report["diagnostics"], [])
 
+    def test_a_client_that_includes_the_header_first_proves_its_context(self):
+        project = self.project
+        project.config(
+            """
+[checks.header_isolation]
+[components.core]
+headers = ["include/core.hpp"]
+sources = ["client.cpp"]
+"""
+        )
+        project.write(
+            "include/provider.hpp", "#pragma once\nstruct Provider { int value; };\n"
+        )
+        project.write(
+            "include/core.hpp",
+            '#include "provider.hpp"\n'
+            "inline int read(const Provider &provider) { return provider.value; }\n",
+        )
+        body = "int main() { Provider provider{1}; return read(provider); }\n"
+        # Comments before the include do not matter.
+        project.write(
+            "client.cpp",
+            "// The own header comes first.\n\n" + '#include "core.hpp"\n' + body,
+        )
+        (command,) = [project.command("client.cpp")]
+        first = project.check([command], 0, "--cache", str(project.path("cache-first")))
+        self.assertEqual(first["compilation"]["cache"]["headers"], {"reused": 0, "parsed": 0})
+        self.assertEqual(first["checks"]["header_isolation"]["covered_files"], 1)
+        # Forced includes are dropped from a virtual unit, so the client shows
+        # nothing about it; and a client that includes another header first
+        # shows nothing about the first include of its own.
+        forced = project.check(
+            [project.command("client.cpp", "-include", "provider.hpp")],
+            0,
+            "--cache",
+            str(project.path("cache-forced")),
+        )
+        self.assertEqual(forced["compilation"]["cache"]["headers"], {"reused": 0, "parsed": 1})
+        project.write(
+            "client.cpp",
+            '#include "provider.hpp"\n#include "core.hpp"\n' + body,
+        )
+        later = project.check([command], 0, "--cache", str(project.path("cache-later")))
+        self.assertEqual(later["compilation"]["cache"]["headers"], {"reused": 0, "parsed": 1})
+        # What the proof changes is what is parsed, and nothing else in the report.
+        del first["compilation"]["cache"], later["compilation"]["cache"]
+        self.assertEqual(first, later)
+
     def test_client_include_order_masks_a_missing_dependency(self):
         project = self.project
         project.config(

@@ -13,9 +13,10 @@ This module only adds the decision and its coverage diagnostics.
 """
 
 from collections import defaultdict
+from dataclasses import dataclass
+import sys
 
 from ...evidence.entity_index import Context, EntityIndex, Site, context_order
-from ...evidence.reference_evidence import has_visible_provider
 from ...inputs.config import Config
 from ...reporting.results import Results
 
@@ -25,6 +26,66 @@ AMBIGUOUS_PROVIDER = "ambiguous_provider"
 EXCLUSIVE_CONFIGURATION = "exclusive_configuration"
 
 _PROTOTYPE_KINDS = {"FUNCTION_DECL", "FUNCTION_TEMPLATE"}
+
+
+@dataclass(slots=True, eq=False)
+class Use:
+    """One reference written in a managed file, kept for the judgement.
+
+    Only what the judgement reads is kept: where the use is, which entity it
+    names, the files of the headers whose declarations were visible there,
+    the compile entries and the configuration of the unit.  The reference
+    facts of the unit are released with it.  ``order`` is the position of the
+    use among those of the run; the judgement reports uses in it.
+    """
+
+    entity: str
+    file: str
+    line: int
+    column: int
+    offset: int
+    provider_files: frozenset
+    compile_entries: tuple
+    context: Context
+    order: int
+
+
+class Uses:
+    """The uses of a run, each kept under the entity it names.
+
+    A judgement asks for the uses of one entity.  A list of every use of the
+    run would be walked for each local redeclaration, which grows with the
+    product of both counts.
+    """
+
+    def __init__(self):
+        self.by_entity: dict[str, list[Use]] = defaultdict(list)
+        # Provider file sets are shared: many uses name the same declaration.
+        self._providers: dict[tuple, frozenset] = {}
+        self._count = 0
+
+    def add(self, reference: dict, entries: tuple, context: Context) -> None:
+        """Keep one reference of a unit compiled as `entries` under `context`."""
+        providers = tuple(
+            provider.get("file") for provider in reference.get("providers", ())
+        )
+        files = self._providers.get(providers)
+        if files is None:
+            files = self._providers[providers] = frozenset(providers)
+        use = Use(
+            entity=sys.intern(reference["entity"]),
+            file=sys.intern(reference["file"]),
+            line=reference["line"],
+            column=reference["column"],
+            offset=reference["offset"],
+            provider_files=files,
+            # One tuple serves every use of the unit.
+            compile_entries=entries,
+            context=context,
+            order=self._count,
+        )
+        self.by_entity[use.entity].append(use)
+        self._count += 1
 
 
 def _local(site: Site) -> bool:
@@ -56,21 +117,22 @@ def _providers(index: EntityIndex, site: Site) -> dict[str, list[Site]]:
     return providers
 
 
-def _uses(uses: list[dict], site: Site) -> list[dict]:
+def _uses(uses: Uses, site: Site) -> list[Use]:
     """Return the observed uses of the entity in translation units that saw `site`."""
-    keys = site.keys()
     entries = set(site.entries)
-    return [
-        use
-        for use in uses
-        if use.get("entity") in keys
-        and not entries.isdisjoint(use.get("compile_entries", ()))
-    ]
+    found = []
+    for key in site.keys():
+        found.extend(
+            use
+            for use in uses.by_entity.get(key, ())
+            if not entries.isdisjoint(use.compile_entries)
+        )
+    return sorted(found, key=lambda use: use.order)
 
 
-def _visible(use: dict, providers: list[Site]) -> bool:
+def _visible(use: Use, providers: list[Site]) -> bool:
     """Whether a provider header declaration was visible at the use point."""
-    return has_visible_provider(use, {site.file for site in providers})
+    return not use.provider_files.isdisjoint(site.file for site in providers)
 
 
 def _compatible_with_site(site: Site, providers: list[Site]) -> bool:
@@ -82,8 +144,8 @@ def _compatible_with_site(site: Site, providers: list[Site]) -> bool:
     )
 
 
-def _compatible_with_use(use: dict, providers: list[Site]) -> bool:
-    context = use.get("context")
+def _compatible_with_use(use: Use, providers: list[Site]) -> bool:
+    context = use.context
     if context is None:
         return True
     return any(
@@ -105,12 +167,15 @@ def _site(site: Site) -> dict:
     }
 
 
-def _use(use: dict, providers: list[Site]) -> dict:
+def _use(use: Use, providers: list[Site]) -> dict:
     return {
         "location": {
-            key: use[key] for key in ("file", "line", "column", "offset") if key in use
+            "file": use.file,
+            "line": use.line,
+            "column": use.column,
+            "offset": use.offset,
         },
-        "compile_entries": sorted(set(use.get("compile_entries", ()))),
+        "compile_entries": sorted(set(use.compile_entries)),
         "provider_visible": _visible(use, providers),
     }
 
@@ -154,7 +219,7 @@ def _components(components: list[str]) -> str:
     return f"component {names}" if len(components) == 1 else f"components {names}"
 
 
-def _evidence(site: Site, providers: list[Site], uses: list[dict], basis: str) -> dict:
+def _evidence(site: Site, providers: list[Site], uses: list[Use], basis: str) -> dict:
     return {
         "symbol": site.name,
         "entity": site.usr,
@@ -173,9 +238,7 @@ def _evidence(site: Site, providers: list[Site], uses: list[dict], basis: str) -
             "provider": _configurations(
                 context for provider in providers for context in provider.contexts
             ),
-            "use": [
-                use["context"].flags() for use in uses if use.get("context") is not None
-            ],
+            "use": [use.context.flags() for use in uses if use.context is not None],
         },
     }
 
@@ -250,7 +313,7 @@ def _judge(
                 f"'{provider_component}'; the provider cannot be confirmed for this use.",
                 [
                     *site.entries,
-                    *(entry for use in unconfirmed for entry in use["compile_entries"]),
+                    *(entry for use in unconfirmed for entry in use.compile_entries),
                 ],
                 conflicts=sorted(
                     {
@@ -258,7 +321,7 @@ def _judge(
                         for use in unconfirmed
                         for item in provider_sites
                         for context in item.contexts
-                        for conflict in use["context"].conflicts(context)
+                        for conflict in use.context.conflicts(context)
                     }
                 ),
                 redeclaration={
@@ -274,11 +337,12 @@ def _judge(
                 uses=[
                     {
                         "location": {
-                            key: use[key]
-                            for key in ("file", "line", "column", "offset")
-                            if key in use
+                            "file": use.file,
+                            "line": use.line,
+                            "column": use.column,
+                            "offset": use.offset,
                         },
-                        "configurations": [use["context"].flags()],
+                        "configurations": [use.context.flags()],
                     }
                     for use in unconfirmed
                 ],
@@ -313,7 +377,7 @@ def _judge(
     entries = [
         *site.entries,
         *(entry for item in provider_sites for entry in item.entries),
-        *(entry for use in selected for entry in use["compile_entries"]),
+        *(entry for use in selected for entry in use.compile_entries),
     ]
     results.finding(
         RULE,
@@ -337,28 +401,23 @@ def use_files(config: Config) -> list[str]:
 
 
 def record_uses(
-    config: Config, facts: dict, entries, context: Context, uses: list[dict]
+    config: Config, facts: dict, entries, context: Context, uses: Uses
 ) -> None:
     """Keep the uses observed in the files of the selected components.
 
-    The per-unit facts are released with their AST, so the plain reference
-    records are copied here together with the compile entries and context that
-    decide whether a providing header could have been visible.
+    The per-unit facts are released with their AST, so what the judgement
+    reads of each reference is copied here, with the compile entries and the
+    context that decide whether a providing header could have been visible.
     """
     files = set(use_files(config))
+    entries = tuple(entries)
     for reference in facts.get("references", ()):
         if reference.get("file") in files:
-            uses.append(
-                {
-                    **reference,
-                    "compile_entries": list(entries),
-                    "context": context,
-                }
-            )
+            uses.add(reference, entries, context)
 
 
 def check(
-    config: Config, index: EntityIndex, uses: list[dict], results: Results
+    config: Config, index: EntityIndex, uses: Uses, results: Results
 ) -> list[dict]:
     """Report local redeclarations that bypass a providing header.
 

@@ -108,6 +108,61 @@ def _candidates(
     return {}, False
 
 
+class PrivateConventions:
+    """Tell from the configuration alone whether a reference may name a private entity.
+
+    The judgement needs the entity index, which is complete only after the
+    last unit was observed.  Two of its conditions need the configuration
+    alone, so references that fail them are never kept: a use is judged only
+    when it is written in a managed file and the written name of what it
+    names matches the private convention of a selected component.
+    """
+
+    def __init__(self, config: Config, owners: dict[str, str]):
+        conventions = Conventions(config)
+        selected = sorted(config.checks[RULE])
+        self.owners = owners
+        self.patterns = [
+            config.private_patterns.get(component, ()) for component in selected
+        ]
+        self.bases = [
+            component_base(config, component)
+            for component in selected
+            if conventions.of(component).private_extra_underscore
+        ]
+        # With no convention nothing is private, and no reference is kept.
+        self.vacuous = not any(self.patterns) and not self.bases
+        self._matched: dict[tuple, bool] = {}
+
+    def protects(self, use: dict) -> bool:
+        """Whether `use` can be a use of a private entity of a selected component."""
+        declaration = use.get("declaration")
+        if (
+            not declaration
+            or use.get("macro")
+            or use.get("friend_declaration")
+            or not use.get("entity")
+            or use["file"] not in self.owners
+        ):
+            return False
+        names = tuple(name for name in _names(declaration) if name)
+        matched = self._matched.get(names)
+        if matched is None:
+            matched = any(
+                fnmatchcase(name, pattern)
+                for patterns in self.patterns
+                for pattern in patterns
+                for name in names
+            ) or any(
+                extra_underscore_private(name, base)
+                for base in self.bases
+                for name in (declaration.get("spelling", ""), declaration.get("name", ""))
+                if name
+            )
+            self._matched[names] = matched
+        return matched
+
+
 def _gap(
     code: str,
     point: dict,

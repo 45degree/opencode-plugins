@@ -1,5 +1,6 @@
 from collections import defaultdict
 from ctypes import POINTER, Structure, byref, c_char_p, c_int, c_uint, c_void_p
+from itertools import repeat
 from ctypes.util import find_library
 import ctypes
 import os
@@ -7,7 +8,7 @@ from pathlib import Path
 import re
 import sys
 
-from .cindex_compat import cindex, set_file_order, specialized_template
+from .cindex_compat import children, cindex, kind_from, set_file_order, specialized_template
 
 from .entities import collect as collect_entities
 from .reference_evidence import order_evidence, visible_declarations
@@ -60,6 +61,38 @@ _SUPPRESSING_GROUPS = ("global-constructors", "everything")
 # Files without this text never carry such a pragma, so they are never tokenized.
 _PRAGMA_HINT = re.compile(rb"global-constructors|Weverything")
 _MAX_OFFSET = 1 << 62
+# The values libclang reports for the kinds a walk tests before anything else.
+_INCLUSION = K.INCLUSION_DIRECTIVE.value
+# Offsets below this take one place in a location of libclang; a larger file
+# is split, and its offsets are asked for one by one.
+_PLAIN_OFFSET = 1 << 20
+_FUNCTION = K.FUNCTION_DECL.value
+_SCOPES = frozenset(kind.value for kind in (K.LINKAGE_SPEC, K.NAMESPACE))
+_RECORD_IDS = frozenset(kind.value for kind in _RECORDS)
+_TAG_IDS = frozenset(kind.value for kind in _TAGS)
+_FUNCTION_IDS = frozenset(kind.value for kind in _FUNCTIONS)
+_VALUE_CAST_IDS = frozenset(kind.value for kind in _VALUE_CASTS)
+_TYPE_REFS = frozenset(kind.value for kind in (K.TYPE_REF, K.TEMPLATE_REF))
+_UNARY_EXPRS = frozenset(kind.value for kind in (K.CXX_UNARY_EXPR, K.CXX_TYPEID_EXPR))
+_FIELD_LIKE = frozenset(kind.value for kind in (K.FIELD_DECL, K.CXX_BASE_SPECIFIER))
+_PARAMETER = K.PARM_DECL.value
+_VARIABLE = K.VAR_DECL.value
+_NEW = K.CXX_NEW_EXPR.value
+_COMPOUND = K.COMPOUND_STMT.value
+# The kinds the facts read from the files they watch.
+_HANDLED_IDS = frozenset(
+    kind.value
+    for kind in (
+        *_TAGS,
+        *_REFS,
+        *_LAYOUT_USINGS,
+        *_LAYOUT_FUNCTIONS,
+        K.MACRO_INSTANTIATION,
+        K.OVERLOADED_DECL_REF,
+        K.STRING_LITERAL,
+    )
+)
+_LAYOUT_IDS = frozenset(kind.value for kind in _LAYOUT_USINGS | _LAYOUT_FUNCTIONS)
 
 
 class _RangeList(Structure):
@@ -243,6 +276,27 @@ class Analyzer:
         self.dispose_ranges.argtypes = [POINTER(_RangeList)]
         self.dispose_ranges.restype = None
         self.pragma_events = {}
+        # The walks over a unit ask libclang directly for the kind, the location
+        # and the file of each node: the bindings check every cursor and build
+        # an object for every access, which millions of nodes cannot afford.
+        self.cursor_kind = library.clang_getCursorKind
+        self.cursor_kind.argtypes = [cindex.Cursor]
+        self.cursor_kind.restype = c_int
+        self.cursor_location = library.clang_getCursorLocation
+        self.cursor_location.argtypes = [cindex.Cursor]
+        self.cursor_location.restype = cindex.SourceLocation
+        self.instantiation = library.clang_getInstantiationLocation
+        self.instantiation.argtypes = [
+            cindex.SourceLocation,
+            POINTER(cindex.c_object_p),
+            POINTER(c_uint),
+            POINTER(c_uint),
+            POINTER(c_uint),
+        ]
+        self.instantiation.restype = None
+        self.is_definition = library.clang_isCursorDefinition
+        self.is_definition.argtypes = [cindex.Cursor]
+        self.is_definition.restype = c_int
 
         configured = os.environ.get("CLANG_RESOURCE_DIR")
         if configured:
@@ -294,13 +348,16 @@ class Analyzer:
         tracked=None,
         records=False,
         global_objects=False,
+        detailed=True,
     ):
         """Load a translation unit from driver arguments below a working directory.
 
         `unsaved` holds (path, text) pairs served from memory instead of disk.
         The path must be spelled exactly as in `arguments`.  `tracked` maps
         resolved paths to a role whose entity declarations the facts collect;
-        `records` also snapshots the shape of record definitions.
+        `records` also snapshots the shape of record definitions.  `detailed`
+        records every macro expansion as the facts of a unit need; a virtual
+        client asks only for diagnostics and inclusions.
         """
         driver, *options = arguments
         argv = [driver, "-working-directory", directory, *options]
@@ -323,7 +380,7 @@ class Analyzer:
             len(argv),
             files if unsaved else None,
             len(unsaved),
-            cindex.TranslationUnit.PARSE_DETAILED_PROCESSING_RECORD,
+            cindex.TranslationUnit.PARSE_DETAILED_PROCESSING_RECORD if detailed else 0,
             byref(pointer),
         )
         if status or not pointer:
@@ -355,6 +412,7 @@ class Analyzer:
         entry=False,
         reference_files=frozenset(),
         literal_files=frozenset(),
+        first_include=False,
     ):
         return self.translation_unit(
             arguments,
@@ -374,16 +432,30 @@ class Analyzer:
             entry=entry,
             reference_files=set(map(str, reference_files)),
             literal_files=set(map(str, literal_files)),
+            first_include=first_include,
         )
 
 
-def _qualified_name(cursor):
-    names = [cursor.spelling]
+def _semantic_chain(cursor):
+    """The semantic parents of a declaration, innermost first, up to the unit."""
+    chain = []
     parent = cursor.semantic_parent
     while parent is not None and parent.kind != K.TRANSLATION_UNIT:
+        chain.append(parent)
+        parent = parent.semantic_parent
+    return chain
+
+
+def _qualified_name(cursor, chain=None):
+    """The declaration's name with its named semantic scopes, outermost first.
+
+    `chain` is what :func:`_semantic_chain` found for it; a declaration met
+    again is not walked again.
+    """
+    names = [cursor.spelling]
+    for parent in _semantic_chain(cursor) if chain is None else chain:
         if parent.spelling:
             names.append(parent.spelling)
-        parent = parent.semantic_parent
     return "::".join(reversed(names))
 
 
@@ -466,37 +538,44 @@ def _in_anonymous_namespace(cursor):
     )
 
 
-def _has_body(cursor):
-    return any(child.kind == K.COMPOUND_STMT for child in cursor.get_children())
+def _has_body(cursor, kind_of, unit):
+    return any(kind_of(child) == _COMPOUND for child in children(cursor, unit))
 
 
-def _record_scopes(cursor):
-    """The named records that lexically hold a declaration, innermost first."""
+def _record_scopes(cursor, chain=None):
+    """The named records that hold a declaration, innermost first.
+
+    `chain` is what :func:`_semantic_chain` found for it.
+    """
     scopes = []
-    parent = cursor.semantic_parent
-    while parent is not None and parent.kind != K.TRANSLATION_UNIT:
+    chain = _semantic_chain(cursor) if chain is None else chain
+    for index, parent in enumerate(chain):
         if parent.kind in _TAGS and parent.spelling:
             scopes.append(
                 {
                     "usr": _identity(parent),
                     "spelling": parent.spelling,
-                    "name": _qualified_name(parent),
+                    "name": _qualified_name(parent, chain[index + 1 :]),
                 }
             )
-        parent = parent.semantic_parent
     return scopes
 
 
-def _friend_child(child, parent, inherited):
-    """Carry the friend-declaration context down to one child.
+def _friend(above) -> bool:
+    """Whether the node below the walk entry `above` is written in a friend declaration.
 
     A friend function body is a real use of what its statements name, so a
     compound statement clears the context for everything inside it; the rest of
     the friend declaration only grants access.
     """
-    if parent.kind == K.COMPOUND_STMT:
-        return False
-    return inherited or parent.kind == K.FRIEND_DECL
+    while above is not None:
+        kind = above[0].kind
+        if kind == K.COMPOUND_STMT:
+            return False
+        if kind == K.FRIEND_DECL:
+            return True
+        above = above[1]
+    return False
 
 
 def _base_type(type_):
@@ -505,11 +584,16 @@ def _base_type(type_):
     return type_
 
 
-def _needs_definition(declaration, cursor, parent, grandparent):
-    if declaration.kind not in _TAGS or cursor.kind not in {K.TYPE_REF, K.TEMPLATE_REF}:
+def _needs_definition(declaration, cursor, parent, grandparent, kind_of, is_definition):
+    """Whether the tag `declaration`, named from `cursor`, is used as a complete type.
+
+    ``kind_of`` and ``is_definition`` ask libclang for a cursor; the walk
+    passes the entries it already has for them.
+    """
+    if kind_of(declaration) not in _TAG_IDS or kind_of(cursor) not in _TYPE_REFS:
         return False
-    kind = parent.kind
-    if kind in {K.CXX_UNARY_EXPR, K.CXX_TYPEID_EXPR}:
+    kind = kind_of(parent)
+    if kind in _UNARY_EXPRS:
         # libclang does not expose the operand's type for sizeof/alignof/typeid.
         for token in parent.get_tokens():
             if token.location.offset <= cursor.location.offset:
@@ -519,27 +603,45 @@ def _needs_definition(declaration, cursor, parent, grandparent):
             if token.spelling in {"[", ")"}:
                 break
         return True
-    if kind == K.PARM_DECL:
-        if grandparent is None or not grandparent.is_definition():
+    if kind == _PARAMETER:
+        if grandparent is None or not is_definition(grandparent):
             return False
         type_ = parent.type
-    elif kind in _FUNCTIONS and parent.is_definition():
+    elif kind in _FUNCTION_IDS and is_definition(parent):
         type_ = parent.result_type
     elif (
-        kind in {K.FIELD_DECL, K.CXX_BASE_SPECIFIER}
-        or (kind == K.VAR_DECL and parent.is_definition())
-        or kind in _VALUE_CASTS
+        kind in _FIELD_LIKE
+        or (kind == _VARIABLE and is_definition(parent))
+        or kind in _VALUE_CAST_IDS
     ):
         type_ = parent.type
-    elif kind == K.CXX_NEW_EXPR:
+    elif kind == _NEW:
         type_ = parent.type.get_pointee()
     else:
         return False
     used = _base_type(type_).get_declaration()
     return _identity(used) == _identity(declaration) or (
-        used.kind in _RECORDS
+        kind_of(used) in _RECORD_IDS
         and _identity(specialized_template(used)) == _identity(declaration)
     )
+
+
+# The first field of a cursor is its kind in the layout of libclang.
+_KIND_FIELD = cindex.Cursor._fields_[0][0]
+
+
+def kind_field(cursor):
+    """The kind of `cursor`, read from the cursor instead of asked of libclang."""
+    return getattr(cursor, _KIND_FIELD)
+
+
+def _shifted(origin, offset):
+    """The location `offset` bytes into the file that `origin` starts."""
+    placed = cindex.SourceLocation()
+    placed.ptr_data[0] = origin.ptr_data[0]
+    placed.ptr_data[1] = origin.ptr_data[1]
+    placed.int_data = origin.int_data + offset
+    return placed
 
 
 class _Translation:
@@ -566,6 +668,35 @@ class _Translation:
         self.layout_usings = []
         # String literals written in declared test drivers, for advisory hints.
         self.literals = []
+        # The resolved path of each file libclang names, found once: a walk
+        # meets thousands of nodes of the same file.
+        self._pointers: dict[int, str] = {}
+        # libclang answers the four questions about a location at once, into
+        # these; the same bytes read as an address tell the file.
+        self._handle = cindex.c_object_p()
+        self._address = (c_void_p * 1).from_buffer(self._handle)
+        self._line, self._column, self._offset = c_uint(), c_uint(), c_uint()
+        self._spelling = cindex.c_object_p()
+        self._spelled = (c_void_p * 1).from_buffer(self._spelling)
+        # The names of the files a lookup handed back, each asked for once.
+        self._names: dict[int, str] = {}
+        self._answers = (
+            byref(self._handle),
+            byref(self._line),
+            byref(self._column),
+            byref(self._offset),
+        )
+        # The kind of a cursor is its first field, when the binding lays a
+        # cursor out as libclang does; else libclang is asked.
+        self.kind_of = analyzer.cursor_kind
+        if kind_field(self.unit.cursor) == self.kind_of(self.unit.cursor):
+            self.kind_of = kind_field
+        self.is_definition = analyzer.is_definition
+        # Whether a file is a system header, asked once per file.
+        self._system: dict[str, bool] = {}
+        # Where a file begins, for the files whose offsets libclang pairs with
+        # it plainly.
+        self._starts: dict[str, cindex.SourceLocation] = {}
 
     def path(self, name):
         """The resolved path of a file the unit names."""
@@ -575,21 +706,101 @@ class _Translation:
             path = self._paths[name] = str((self.directory / name).resolve())
             return path
 
-    def position(self, location):
-        file = location.file
-        if file is None:
+    def file_at(self, location):
+        """The resolved path of the file `location` is in, None when it is in none.
+
+        Where the location lies in that file is asked of :meth:`point_here`.
+        """
+        self.analyzer.instantiation(location, *self._answers)
+        # The address libclang hands back is the identity of the file.
+        address = self._address[0]
+        if address is None:
             return None
+        path = self._pointers.get(address)
+        if path is None:
+            path = self._pointers[address] = self.path(cindex.File(self._handle).name)
+        return path
+
+    def point_here(self, file):
+        """The position record of the location :meth:`file_at` just answered for."""
         return {
-            "file": self.path(file.name),
-            "line": location.line,
-            "column": location.column,
-            "offset": location.offset,
+            "file": file,
+            "line": self._line.value,
+            "column": self._column.value,
+            "offset": self._offset.value,
         }
 
+    def place(self, location):
+        """Where `location` is, as (resolved path, line, column, offset).
+
+        None when the location is in no file.
+        """
+        file = self.file_at(location)
+        if file is None:
+            return None
+        return file, self._line.value, self._column.value, self._offset.value
+
+    @staticmethod
+    def point(placed):
+        """The position record of a placed location."""
+        path, line, column, offset = placed
+        return {"file": path, "line": line, "column": column, "offset": offset}
+
+    def position(self, location):
+        """The position record of `location`, or None when it is in no file."""
+        placed = self.place(location)
+        return None if placed is None else self.point(placed)
+
+    def extent(self, file, first, last):
+        """The range from offset `first` to offset `last` in `file`.
+
+        libclang searches the unit for the file behind every offset it is
+        asked about.  Its locations pair the file with the offset, so the
+        location of the first byte serves every offset of a file whose pairing
+        is checked to be plain; any other offset is asked for as before.
+        """
+        unit = self.unit
+        if last >= _PLAIN_OFFSET:
+            return unit.get_extent(file.name, (first, last))
+        name = file.name
+        start = self._starts.get(name)
+        if start is None:
+            lookup = cindex.SourceLocation.from_offset
+            start = lookup(unit, file, 0)
+            size = Path(self.path(name)).stat().st_size
+            plain = all(
+                lookup(unit, file, probe).int_data - start.int_data == probe
+                for probe in {min(size - 1, 4000), size - 1}
+                if 0 < probe
+            )
+            if not plain:
+                return unit.get_extent(name, (first, last))
+            self._starts[name] = start
+        return cindex.SourceRange.from_locations(
+            _shifted(start, first), _shifted(start, last)
+        )
+
     def explicit_location(self, location):
-        file = cindex.c_object_p()
-        self.analyzer.spelling_location(location, byref(file), None, None, None)
-        return bool(file) and cindex.File(file).name == location.file.name
+        """Whether `location` lies where its token is written, outside any macro.
+
+        A macro token spells out in the file of its definition and lies in
+        the file of its expansion, so the two files are told apart by name.
+        """
+        self.analyzer.spelling_location(
+            location, byref(self._spelling), None, None, None
+        )
+        if self._spelled[0] is None or self.file_at(location) is None:
+            return False
+        return self._name(self._spelling, self._spelled) == self._name(
+            self._handle, self._address
+        )
+
+    def _name(self, handle, address):
+        """The name libclang gives the file a lookup handed back in `handle`."""
+        found = self._names.get(address[0])
+        if found is None:
+            found = self._names[address[0]] = cindex.File(handle).name
+        return found
 
     def collect_chains(self):
         def visit(file, stack, depth, _):
@@ -649,11 +860,21 @@ class _Translation:
             yield declaration
 
     def system_header(self, file):
-        try:
-            location = cindex.SourceLocation.from_offset(self.unit, file, 0)
-            return location.is_in_system_header
-        except (AssertionError, ValueError, cindex.LibclangError):
-            return None
+        """Whether `file` is a system header, None when libclang cannot tell.
+
+        libclang searches the unit for the file on every question, so each
+        file is asked about once.
+        """
+        name = file.name
+        verdict = self._system.get(name)
+        if verdict is None:
+            try:
+                location = cindex.SourceLocation.from_offset(self.unit, file, 0)
+                verdict = location.is_in_system_header
+            except (AssertionError, ValueError, cindex.LibclangError):
+                return None
+            self._system[name] = verdict
+        return verdict
 
     def include_spelling(self, cursor):
         tokens = [token.spelling for token in cursor.get_tokens()]
@@ -690,7 +911,8 @@ class _Translation:
             return
         parent = cursor.semantic_parent
         lexical = cursor.lexical_parent
-        body = cursor.is_definition() and _has_body(cursor)
+        definition = self.is_definition(cursor)
+        body = definition and _has_body(cursor, self.kind_of, self.unit)
         internal = _in_anonymous_namespace(cursor)
         try:
             internal = internal or cursor.storage_class == cindex.StorageClass.STATIC
@@ -701,7 +923,7 @@ class _Translation:
                 **point,
                 "usr": _identity(cursor),
                 "spelling": _qualified_name(cursor),
-                "definition": cursor.is_definition(),
+                "definition": definition,
                 "has_body": body,
                 "free": parent is not None and parent.kind not in _RECORDS,
                 "internal": internal,
@@ -731,23 +953,48 @@ class _Translation:
         reference_files=(),
         literal_files=(),
     ):
+        """Walk the unit as the bindings expose it and keep what the facts read.
+
+        Every node is visited, also those of the files nothing reads: libclang
+        reports what a reference names below the reference, wherever it is
+        written, so the children of a node can lie in another file than the
+        node.  Dropping a subtree by its file would lose them.  Millions of
+        nodes of a large unit lie in such files; each costs two libclang
+        calls, for its location and its file, before it is dropped.
+        """
         declarations = defaultdict(list)
         references = []
         records = []
         root = self.unit.cursor
-        pending = [
-            (node, root, None, (), False)
-            for node in reversed(list(root.get_children()))
-        ]
+        location_of, kind_of, file_at, point_here = (
+            self.analyzer.cursor_location,
+            self.kind_of,
+            self.file_at,
+            self.point_here,
+        )
+        # The files whose nodes the facts read from, beyond the includes.
+        watched = (
+            clients.union(use_files, reference_files, headers, layout_files, literal_files)
+        )
+        # Whether any rule reads references: without one, a node of a file
+        # that is not watched still counts as a record definition.
+        referenced = bool(clients or use_files or reference_files)
+        # Each entry holds a node and the entry of the node that lexically
+        # encloses it, None below the unit.  What a node needs of its
+        # ancestors follows from the chain when it is read.  The children of
+        # a node go on the stack backwards, so that they come off in order.
+        pending = [(node, None) for node in reversed(children(root, self.unit))]
+        push = pending.extend
         while pending:
-            cursor, parent, grandparent, ancestors, friend = pending.pop()
-            at = cursor.location
-            point = self.position(at)
-            if point is None:
+            entry = pending.pop()
+            cursor, above = entry
+            at = location_of(cursor)
+            file = file_at(at)
+            if file is None:
                 continue
-            kind = cursor.kind
-            file = point["file"]
-            if kind == K.INCLUSION_DIRECTIVE:
+            kind_id = kind_of(cursor)
+            if kind_id == _INCLUSION:
+                point = point_here(file)
                 target = cursor.get_included_file()
                 if target:
                     include = {
@@ -764,6 +1011,16 @@ class _Translation:
                         )
                     self.includes.append((at, include))
                 continue
+            if file not in watched:
+                if referenced or kind_id not in _RECORD_IDS:
+                    continue
+            if file not in layout_files and kind_id not in _HANDLED_IDS:
+                # Nothing reads the node; only its children can matter.
+                push(zip(reversed(children(cursor, self.unit)), repeat(entry)))
+                continue
+            kind = kind_from(kind_id)
+            parent = root if above is None else above[0]
+            point = point_here(file)
 
             if kind == K.STRING_LITERAL and file in literal_files:
                 self.literals.append(
@@ -773,8 +1030,8 @@ class _Translation:
                         "parent_kind": parent.kind.name if parent is not None else "",
                         "parent_name": parent.spelling if parent is not None else "",
                         "ancestors": [
-                            {"kind": kind, "name": name}
-                            for kind, name in ancestors[-4:]
+                            {"kind": node.kind.name, "name": node.spelling}
+                            for node in self._ancestors(entry)
                         ],
                     }
                 )
@@ -803,12 +1060,12 @@ class _Translation:
             ):
                 continue
 
-            if file in layout_files:
+            if file in layout_files and kind_id in _LAYOUT_IDS:
                 self.collect_layout(cursor, kind, point)
 
             if kind in _TAGS and (file in clients or file in headers):
                 declarations[_identity(cursor)].append(cursor)
-            if kind in _RECORDS and cursor.is_definition():
+            if kind_id in _RECORD_IDS and self.is_definition(cursor):
                 records.append(cursor)
             if file in clients or file in use_files or file in reference_files:
                 if kind in _REFS or kind == K.MACRO_INSTANTIATION:
@@ -817,9 +1074,14 @@ class _Translation:
                         kind == K.MACRO_INSTANTIATION or self.explicit_location(at)
                     ):
                         complete = _needs_definition(
-                            declaration, cursor, parent, grandparent
+                            declaration,
+                            cursor,
+                            parent,
+                            root if above is None or above[1] is None else above[1][0],
+                            kind_of,
+                            self.is_definition,
                         )
-                        references.append((cursor, declaration, complete, friend))
+                        references.append((cursor, declaration, complete, _friend(above)))
                     elif (
                         declaration is None
                         and kind == K.MEMBER_REF_EXPR
@@ -835,7 +1097,7 @@ class _Translation:
                     kind == K.OVERLOADED_DECL_REF and parent.kind == K.USING_DECLARATION
                 ):
                     references.extend(
-                        (cursor, declaration, False, friend)
+                        (cursor, declaration, False, _friend(above))
                         for declaration in self._overloads(cursor)
                     )
                 elif kind == K.OVERLOADED_DECL_REF:
@@ -846,16 +1108,7 @@ class _Translation:
                         }
                     )
 
-            pending.extend(
-                (
-                    child,
-                    cursor,
-                    parent,
-                    (*ancestors, (kind.name, cursor.spelling))[-4:],
-                    _friend_child(child, cursor, friend),
-                )
-                for child in reversed(list(cursor.get_children()))
-            )
+            push(zip(reversed(children(cursor, self.unit)), repeat(entry)))
 
         for cursor, declaration, complete, friend in references:
             self._reference(
@@ -870,6 +1123,14 @@ class _Translation:
             )
         self._public_inheritance(records)
 
+    def _ancestors(self, entry, count=4):
+        """The nearest lexical ancestors of a node, outermost first, at most `count`."""
+        chain = []
+        while entry[1] is not None and len(chain) < count:
+            entry = entry[1]
+            chain.append(entry[0])
+        return reversed(chain)
+
     def _reference(
         self,
         headers,
@@ -881,10 +1142,10 @@ class _Translation:
         complete,
         friend=False,
     ):
-        if cursor.kind == K.MACRO_INSTANTIATION:
+        macro = cursor.kind == K.MACRO_INSTANTIATION
+        if macro:
             identity = ""
             candidates = [declaration]
-            symbol = declaration.spelling
         else:
             identity = _identity(declaration)
             if not identity:
@@ -898,7 +1159,6 @@ class _Translation:
                     *declarations[identity],
                 ]
             )
-            symbol = _qualified_name(declaration)
         at = cursor.location
         point = self.position(at)
         positions = visible_declarations(candidates, at, self.position)
@@ -908,6 +1168,9 @@ class _Translation:
             # Naming the befriended type only grants access; it does not use the
             # type.  References inside a friend function body are written below
             # the function, not directly inside the friend declaration.
+            # The scopes of the declaration are walked once, for its name.
+            chain = _semantic_chain(declaration)
+            symbol = declaration.spelling if macro else _qualified_name(declaration, chain)
             declaration_point = self.position(declaration.location) or {}
             try:
                 type_ = declaration.type.spelling
@@ -935,15 +1198,15 @@ class _Translation:
                             "usr": identity,
                             "kind": declaration.kind.name,
                             "spelling": declaration.spelling,
-                            "name": _qualified_name(declaration),
+                            "name": _qualified_name(declaration, chain),
                             "type": type_,
                             "canonical_type": canonical_type,
-                            "scopes": _record_scopes(declaration),
+                            "scopes": _record_scopes(declaration, chain),
                         },
                         "alias": declaration.kind in _ALIASES,
                         "friend": friend,
                         "friend_declaration": friend,
-                        "macro": cursor.kind == K.MACRO_INSTANTIATION,
+                        "macro": macro,
                     },
                     list(positions),
                 )
@@ -1183,30 +1446,35 @@ class _Translation:
         """Collect naming facts: namespace-scope declarations and macro
         definitions of ``headers``, and the definition of ``main`` if asked."""
         result = {"entities": [], "macros": [], "main": None}
+        kind_of, location_of = self.kind_of, self.analyzer.cursor_location
         # Only namespaces and linkage specifications enclose namespace scope.
         pending = [
-            (node, False) for node in reversed(list(self.unit.cursor.get_children()))
+            (node, False) for node in reversed(children(self.unit.cursor, self.unit))
         ]
         while pending:
             cursor, nested = pending.pop()
-            kind = cursor.kind
-            if kind == K.LINKAGE_SPEC or (kind == K.NAMESPACE and cursor.spelling):
-                pending.extend(
-                    (child, nested or kind == K.NAMESPACE)
-                    for child in reversed(list(cursor.get_children()))
-                )
-                continue
+            kind_id = kind_of(cursor)
+            if kind_id in _SCOPES:
+                kind = kind_from(kind_id)
+                if kind == K.LINKAGE_SPEC or cursor.spelling:
+                    pending.extend(
+                        (child, nested or kind == K.NAMESPACE)
+                        for child in reversed(children(cursor, self.unit))
+                    )
+                    continue
+            file = self.file_at(location_of(cursor))
+            point = None if file is None else self.point_here(file)
             if (
                 entry
                 and not nested
-                and kind == K.FUNCTION_DECL
+                and kind_id == _FUNCTION
                 and cursor.spelling == "main"
                 and cursor.is_definition()
             ):
-                result["main"] = self.position(cursor.location)
-            point = self.position(cursor.location)
-            if point is None or point["file"] not in headers:
+                result["main"] = point
+            if file is None or file not in headers:
                 continue
+            kind = kind_from(kind_id)
             if kind == K.MACRO_DEFINITION:
                 result["macros"].append({"name": cursor.spelling, **point})
             elif kind in _DECLARATIONS and cursor.linkage not in _INTERNAL:
@@ -1308,6 +1576,7 @@ class _Translation:
         entry=False,
         reference_files=frozenset(),
         literal_files=frozenset(),
+        first_include=False,
     ):
         objects = [] if global_objects else None
         diagnostics = self.diagnostics(objects)
@@ -1354,15 +1623,28 @@ class _Translation:
             )
             result["entities"] = entities
             result["entity_gaps"] = gaps
-        if ok and capture_first_token:
+        if ok and (capture_first_token or first_include):
             token, directive = self.first_tokens()
             if token:
-                result["first_token"] = token
-                for _, include in self.includes:
-                    if (
-                        include["file"] == self.main
+                leading = next(
+                    (
+                        include
+                        for _, include in self.includes
+                        if include["file"] == self.main
                         and include["offset"] == token["offset"]
-                    ):
-                        include["directive"] = directive
-                        break
+                    ),
+                    None,
+                )
+                if capture_first_token:
+                    result["first_token"] = token
+                    if leading is not None:
+                        leading["directive"] = directive
+                if first_include:
+                    # The header the unit includes before anything else, when
+                    # its first token is that include directive.
+                    result["first_include"] = (
+                        leading["target"]
+                        if leading is not None and directive == "include"
+                        else None
+                    )
         return result

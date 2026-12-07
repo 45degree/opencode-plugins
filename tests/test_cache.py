@@ -103,28 +103,29 @@ class ResultCacheTest(unittest.TestCase):
         first, counts = self.check()
         self.assertEqual(counts["directory"], str(self.project.root / ROOT))
         self.assertEqual(counts["units"], {"reused": 0, "parsed": 2})
-        # Every header is parsed as the only include of a client entering it;
-        # both sources lend the same context, so one parse serves both.
-        self.assertEqual(counts["headers"], {"reused": 0, "parsed": 3})
+        # Each source starts with the include of its own header, which proves
+        # that header for the context both lend; only common.hpp, which they
+        # include second, is parsed as the only include of a client.
+        self.assertEqual(counts["headers"], {"reused": 0, "parsed": 1})
         second, counts = self.check()
         self.assertEqual(counts["units"], {"reused": 2, "parsed": 0})
-        self.assertEqual(counts["headers"], {"reused": 3, "parsed": 0})
+        self.assertEqual(counts["headers"], {"reused": 1, "parsed": 0})
         self.assertEqual(second, first)
 
     def test_a_parallel_run_caches_like_the_serial_one(self):
         serial, _ = self.check()
         _, counts = self.check("--jobs", "2")
         self.assertEqual(counts["units"], {"reused": 2, "parsed": 0})
-        self.assertEqual(counts["headers"], {"reused": 3, "parsed": 0})
+        self.assertEqual(counts["headers"], {"reused": 1, "parsed": 0})
         shutil.rmtree(self.project.root / ROOT)
         parallel, counts = self.check("--jobs", "2")
         self.assertEqual(counts["units"], {"reused": 0, "parsed": 2})
-        self.assertEqual(counts["headers"], {"reused": 0, "parsed": 3})
+        self.assertEqual(counts["headers"], {"reused": 0, "parsed": 1})
         self.assertEqual(parallel, serial)
         # What the workers kept, a serial run finds.
         _, counts = self.check()
         self.assertEqual(counts["units"], {"reused": 2, "parsed": 0})
-        self.assertEqual(counts["headers"], {"reused": 3, "parsed": 0})
+        self.assertEqual(counts["headers"], {"reused": 1, "parsed": 0})
 
     def test_a_changed_file_reparses_only_the_analyses_that_entered_it(self):
         self.check()
@@ -134,8 +135,8 @@ class ResultCacheTest(unittest.TestCase):
         )
         _, counts = self.check()
         self.assertEqual(counts["units"], {"reused": 0, "parsed": 2})
-        # Only the header's own virtual unit entered it.
-        self.assertEqual(counts["headers"], {"reused": 2, "parsed": 1})
+        # Only common.hpp has a virtual unit, and it entered the header.
+        self.assertEqual(counts["headers"], {"reused": 0, "parsed": 1})
         self.write(
             "core.cpp",
             '#include "core.hpp"\n#include "common.hpp"\n'
@@ -144,7 +145,7 @@ class ResultCacheTest(unittest.TestCase):
         )
         _, counts = self.check()
         self.assertEqual(counts["units"], {"reused": 1, "parsed": 1})
-        self.assertEqual(counts["headers"], {"reused": 3, "parsed": 0})
+        self.assertEqual(counts["headers"], {"reused": 1, "parsed": 0})
 
     def test_changed_compile_arguments_reparse_their_unit_and_its_headers(self):
         self.check()
@@ -152,15 +153,16 @@ class ResultCacheTest(unittest.TestCase):
             [self.commands[0], self.project.command("widget.cpp", "-DEXTRA=1")]
         )
         _, counts = self.check()
+        # widget.hpp is proved under the new context by widget.cpp itself.
         self.assertEqual(counts["units"], {"reused": 1, "parsed": 1})
-        self.assertEqual(counts["headers"], {"reused": 2, "parsed": 2})
+        self.assertEqual(counts["headers"], {"reused": 1, "parsed": 1})
 
     def test_a_changed_configuration_reparses_everything(self):
         self.check()
         self.project.config(SECTIONS + "[checks.include_guards]\n")
         _, counts = self.check()
         self.assertEqual(counts["units"], {"reused": 0, "parsed": 2})
-        self.assertEqual(counts["headers"], {"reused": 0, "parsed": 3})
+        self.assertEqual(counts["headers"], {"reused": 0, "parsed": 1})
 
     def test_an_include_path_variable_is_part_of_the_key(self):
         self.check()
@@ -193,7 +195,8 @@ class ResultCacheTest(unittest.TestCase):
     def test_a_damaged_record_only_counts_as_a_miss(self):
         first, _ = self.check()
         records = sorted((self.project.root / ROOT).rglob("*.record"))
-        self.assertEqual(len(records), 5)
+        # Two units and one virtual unit.
+        self.assertEqual(len(records), 3)
         records[0].write_bytes(b"not a record")
         second, counts = self.check()
         self.assertEqual(counts["units"]["parsed"] + counts["headers"]["parsed"], 1)

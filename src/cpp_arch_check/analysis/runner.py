@@ -23,7 +23,7 @@ from ..rules.dependencies.graph import allowed_graphs, observed_graphs
 from ..rules.entities.external_definitions import RULE as EXTERNAL_DEFINITIONS
 from ..rules.entities.global_initialization import RULE as GLOBAL_INITIALIZATION
 from ..rules.entities.global_initialization import GlobalInitializationCheck
-from ..rules.headers.header_isolation import check_header_isolation
+from ..rules.headers.header_isolation import check_header_isolation, standalone_headers
 from ..rules.headers.include_guards import IncludeGuardCheck
 from ..rules.headers.own_header import check_own_header
 from ..rules.headers.transitive_include import TransitiveIncludeCheck
@@ -115,6 +115,23 @@ def run(config: Config, report: dict, jobs: int = 1, cache_dir=None) -> int:
         coverage["own_header_first"].headers.clear()
     compiled, observed = set(), set()
     analyzed, entered = [], []
+    # Only the headers a virtual client may parse are kept from the files a
+    # unit entered; the virtual parses that follow ask for no other.
+    isolation = (
+        {str(header) for header in standalone_headers(config)}
+        if "header_isolation" in checks
+        else frozenset()
+    )
+    interfaces = (
+        {
+            str(header)
+            for header in procedural_interface.c_headers(
+                config, procedural_interface.selected(config)
+            )
+        }
+        if procedural_interface.RULE in checks
+        else frozenset()
+    )
     # What every translation unit is analyzed for, in this process or a worker.
     request = worker.Request(
         config=config,
@@ -136,6 +153,7 @@ def run(config: Config, report: dict, jobs: int = 1, cache_dir=None) -> int:
         literal_files=frozenset(map(str, hints.literal_files))
         if hints
         else frozenset(),
+        first_include="header_isolation" in checks,
     )
     store = None
     if cache_dir is not None:
@@ -165,7 +183,12 @@ def run(config: Config, report: dict, jobs: int = 1, cache_dir=None) -> int:
                     )
                 if procedural_interface.RULE in checks:
                     # A failed C client can still lend the context to check its header.
-                    entered.append((command, facts.get("observed", ())))
+                    entered.append(
+                        (
+                            command,
+                            [name for name in facts.get("observed", ()) if name in interfaces],
+                        )
+                    )
                 if not facts["ok"]:
                     raise ValueError(
                         "Clang did not successfully parse the translation unit."
@@ -178,7 +201,17 @@ def run(config: Config, report: dict, jobs: int = 1, cache_dir=None) -> int:
                 compiled.add(command.source)
                 observed.update(files)
                 if "header_isolation" in checks:
-                    analyzed.append((command, facts.get("observed", ())))
+                    analyzed.append(
+                        (
+                            command,
+                            [
+                                name
+                                for name in facts.get("observed", ())
+                                if name in isolation
+                            ],
+                            analysis.first_include,
+                        )
+                    )
                 counts["analyzed"] += 1
                 entry_counts["analyzed"] += len(command.entries)
                 if hints is not None:

@@ -1,7 +1,11 @@
 """Header isolation (Large-Scale C++ Volume I, 2.6).
 
 Every standalone header is parsed as the only include of a virtual client that
-borrows the compile context of the translation units entering the header.
+borrows the compile context of the translation units entering the header.  A
+client that includes the header before anything else is that virtual client
+with more after the include: when it parsed without an error under the
+arguments the virtual client gets, the header is not parsed again for that
+context.
 """
 
 from collections import defaultdict
@@ -40,6 +44,21 @@ class Context:
     @property
     def key(self) -> tuple:
         return self.directory, self.full
+
+    @property
+    def unmasked(self) -> bool:
+        """Whether a client starts from the state its virtual unit starts from.
+
+        The virtual unit drops the forced includes of the client, so under
+        them the two differ; so they do under a precompiled header or a
+        chained include, which it cannot load.
+        """
+        if self.preincludes:
+            return False
+        return not any(
+            "pch" in argument.lower() or argument == "-chain-include"
+            for argument in self.full
+        )
 
     @property
     def language(self) -> str | None:
@@ -99,10 +118,25 @@ def parse_header(analyzer, context: Context, arguments: tuple[str, ...], header:
     Returns the facts of the virtual unit (see ``_Translation.isolation``) and
     raises ``ValueError`` when libclang cannot load it.
     """
+    # Only diagnostics and inclusions are read from a virtual unit, so the
+    # record of every macro expansion, which the facts of a unit need, is
+    # left out.
     unit = analyzer.translation_unit(
-        arguments, context.directory, [(context.virtual, f'#include "{header}"\n')]
+        arguments,
+        context.directory,
+        [(context.virtual, f'#include "{header}"\n')],
+        detailed=False,
     )
     return unit.isolation()
+
+
+def standalone_headers(config: Config) -> set[Path]:
+    """The headers the rule parses as the only include of a client."""
+    return {
+        header
+        for header, owner in config.headers.items()
+        if config.in_scope("header_isolation", owner) and config.standalone(header)
+    }
 
 
 MESSAGES = {
@@ -165,11 +199,14 @@ def _needs_confirmation(outcome: tuple, header, preincludes) -> bool:
 def check_header_isolation(
     config: Config,
     parse,
-    analyzed: list[tuple[Command, list[str]]],
+    analyzed: list[tuple[Command, list[str], str | None]],
     results: Results,
     coverage: RuleCoverage,
 ) -> list[dict]:
     """Use virtual parses as coverage; a successful client parse alone is insufficient.
+
+    Each entry of ``analyzed`` holds a command, the headers it entered and,
+    when its first token is an include, the header it includes there.
 
     ``parse`` takes ``(context, arguments, header)`` requests, as
     :func:`parse_header` does, and returns an iterator over their results in
@@ -177,15 +214,15 @@ def check_header_isolation(
     and the message of the ``ValueError`` the parse raised.  It is pulled
     while the headers are judged, so that the pool keeps parsing ahead.
     """
-    headers = {
-        header
-        for header, owner in config.headers.items()
-        if config.in_scope("header_isolation", owner) and config.standalone(header)
-    }
+    headers = standalone_headers(config)
     contexts: dict[tuple, Context] = {}
     entries: dict[tuple, list[int]] = defaultdict(list)
     observers: dict[Path, set[tuple]] = defaultdict(set)
-    for command, observed in analyzed:
+    # A client that includes a header before anything else, under the
+    # arguments the virtual unit gets, already showed that the header parses
+    # there: the virtual unit is that client with nothing after the include.
+    proved: set[tuple[Path, tuple]] = set()
+    for command, observed, leading in analyzed:
         context = context_of(command)
         if context is None:
             continue
@@ -193,12 +230,24 @@ def check_header_isolation(
         entries[context.key].extend(command.entries)
         for header in headers.intersection(map(Path, observed)):
             observers[header].add(context.key)
+        if leading is not None and context.unmasked:
+            if Path(leading) in headers:
+                proved.add((Path(leading), context.key))
+    # The contexts whose virtual parse each header still needs.
+    needed = {
+        header: [
+            key
+            for key in sorted(observers[header])
+            if (header, key) not in proved
+        ]
+        for header in sorted(headers)
+    }
     # Results are pulled while the headers are judged, one header at a time,
     # so no more of them wait in memory than the workers hold in flight.
     stripped = parse(
         (contexts[key], contexts[key].stripped, header)
         for header in sorted(headers)
-        for key in sorted(observers[header])
+        for key in needed[header]
     )
     verified, diagnostics = set(), []
     for header in sorted(headers):
@@ -212,7 +261,7 @@ def check_header_isolation(
                 )
             )
             continue
-        keys = sorted(observers[header])
+        keys = needed[header]
         outcomes = dict(zip(keys, islice(stripped, len(keys))))
         # A header that failed on its own is parsed again with the forced
         # preincludes of its client, which confirms that they are what it relies on.

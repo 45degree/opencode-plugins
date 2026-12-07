@@ -129,7 +129,9 @@ class HintFacts:
             for path, component in (config.headers | config.sources).items()
         }
         self.includes: dict[tuple, dict] = {}
-        self.uses: dict[tuple[str, str], dict] = {}
+        # Pairs of (managed file, managed header): the file showed a resolved
+        # use of a declaration the header provides.  Only membership is asked.
+        self.uses: set[tuple[str, str]] = set()
         self.literals: dict[tuple, dict] = {}
         self.reference_files = {
             path
@@ -172,17 +174,8 @@ class HintFacts:
             if file not in self.owners:
                 continue
             for provider in use.get("providers", ()):
-                target = provider["file"]
-                if target not in self.owners:
-                    continue
-                record = self.uses.setdefault((file, target), {"uses": []})
-                record["uses"].append(
-                    {
-                        "location": location(use),
-                        "symbol": use.get("symbol", ""),
-                        "compile_entries": list(entries),
-                    }
-                )
+                if provider["file"] in self.owners:
+                    self.uses.add((file, provider["file"]))
         for literal in facts.get("literals", ()):
             key = (literal["file"], literal["offset"], literal["value"])
             record = self.literals.setdefault(

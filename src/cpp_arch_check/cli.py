@@ -4,6 +4,7 @@ import io
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import tomllib
@@ -12,6 +13,45 @@ from . import tool_version, tune_collector
 from .analysis.runner import run
 from .inputs.config import Config, OutputConflict, parse_config, resolve_path
 from .inputs.ownership import draft_ownership
+
+
+# What a process needs for the largest translation unit of a project such as
+# fluxel, together with the facts it keeps: measured at 2 GB.
+_PROCESS_MEMORY = 5 << 29
+
+
+def _free_memory() -> int | None:
+    """Bytes the system can spare, or None where it does not tell."""
+    try:
+        if sys.platform == "darwin":
+            # The level is the share of memory the system can still spare, in percent.
+            reported = subprocess.run(
+                ["sysctl", "-n", "hw.memsize", "kern.memorystatus_level"],
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout.split()
+            return int(reported[0]) * int(reported[1]) // 100
+        with open("/proc/meminfo", encoding="ascii") as stream:
+            for line in stream:
+                if line.startswith("MemAvailable:"):
+                    return int(line.split()[1]) * 1024
+    except (OSError, ValueError, IndexError, subprocess.CalledProcessError):
+        return None
+    return None
+
+
+def _default_jobs() -> int:
+    """Processes of a run told none.
+
+    One per CPU and at most four; fewer when the memory the system can spare
+    does not hold that many beside the main process.
+    """
+    jobs = min(4, os.cpu_count() or 1)
+    free = _free_memory()
+    if free is not None:
+        jobs = min(jobs, max(1, (free - _PROCESS_MEMORY) // _PROCESS_MEMORY))
+    return jobs
 
 
 def _new_report() -> dict:
@@ -36,12 +76,11 @@ def _new_report() -> dict:
 
 
 def _write_report(output: Path, report: dict) -> None:
-    _write_text(
-        output, json.dumps(report, ensure_ascii=True, indent=2, sort_keys=True) + "\n"
-    )
+    """Write the report as JSON text, in pieces.
 
-
-def _write_text(output: Path, text: str) -> None:
+    A whole run writes hundreds of megabytes.  Held as one text, the report
+    would be in memory twice more, next to the report itself.
+    """
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary = None
     try:
@@ -49,7 +88,10 @@ def _write_text(output: Path, text: str) -> None:
             mode="w", encoding="utf-8", dir=output.parent, delete=False
         ) as stream:
             temporary = Path(stream.name)
-            stream.write(text)
+            pieces = json.JSONEncoder(ensure_ascii=True, indent=2, sort_keys=True)
+            for piece in pieces.iterencode(report):
+                stream.write(piece)
+            stream.write("\n")
         os.replace(temporary, output)
     finally:
         if temporary is not None:
@@ -132,8 +174,9 @@ def main(argv: list[str] | None = None) -> int:
         type=int,
         metavar="N",
         help=(
-            "analyze translation units in N parallel processes; default:"
-            " the smaller of 4 and the CPU count"
+            "analyze translation units in N parallel processes; default: the"
+            " smaller of 4 and the CPU count, and fewer when the memory the"
+            " system can spare does not hold that many"
         ),
     )
     parser.add_argument(
@@ -228,7 +271,7 @@ def main(argv: list[str] | None = None) -> int:
     report = _new_report()
     try:
         tune_collector()
-        jobs = options.jobs if options.jobs is not None else min(4, os.cpu_count() or 1)
+        jobs = options.jobs if options.jobs is not None else _default_jobs()
         if jobs < 1:
             raise ValueError("--jobs must be at least 1")
         config_file = options.config.resolve()

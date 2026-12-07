@@ -77,6 +77,8 @@ class Request:
     entry: bool
     reference_files: frozenset[str]
     literal_files: frozenset[str]
+    # Whether the facts tell which header the unit includes before all else.
+    first_include: bool
 
 
 @dataclass
@@ -94,6 +96,9 @@ class Analysis:
     gaps: list[dict] = field(default_factory=list)
     # Whether the cache supplied the analysis instead of a parse.
     reused: bool = False
+    # The header the unit includes before anything else, when its first token
+    # is that include; None otherwise and when the unit was not analyzed.
+    first_include: str | None = None
 
     def encode(self) -> bytes:
         """The analysis as deflated JSON, plain data only."""
@@ -108,6 +113,7 @@ class Analysis:
                 "findings": self.findings.calls,
                 "gaps": self.gaps,
                 "error": self.error,
+                "first_include": self.first_include,
             }
         )
 
@@ -126,6 +132,7 @@ class Analysis:
             findings=Findings(structure["findings"]),
             gaps=structure["gaps"],
             reused=reused,
+            first_include=structure.get("first_include"),
         )
 
 
@@ -149,10 +156,11 @@ def _analyze(command, request: Request) -> Analysis:
             entry=request.entry,
             reference_files=request.reference_files,
             literal_files=request.literal_files,
+            first_include=request.first_include,
         )
     except _REPORTED as error:
         return Analysis(error=str(error))
-    analysis = Analysis(facts=facts)
+    analysis = Analysis(facts=facts, first_include=facts.pop("first_include", None))
     entity_facts = facts.get("entities")
     if entity_facts is not None:
         analysis.observations, analysis.friends = snapshots(

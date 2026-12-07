@@ -4,8 +4,27 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
+from cpp_arch_check import cli
 from project import JOBS
+
+
+class DefaultJobsTest(unittest.TestCase):
+    def test_the_default_follows_the_cpus_and_the_memory_the_system_can_spare(self):
+        cases = [
+            (8, None, 4),
+            (8, 20 << 30, 4),
+            (8, 11 << 30, 3),
+            (8, 8 << 30, 2),
+            (8, 6 << 30, 1),
+            (2, 64 << 30, 2),
+        ]
+        for cpus, free, expected in cases:
+            with self.subTest(cpus=cpus, free=free):
+                with mock.patch.object(cli.os, "cpu_count", return_value=cpus):
+                    with mock.patch.object(cli, "_free_memory", return_value=free):
+                        self.assertEqual(cli._default_jobs(), expected)
 
 
 class CLITest(unittest.TestCase):
