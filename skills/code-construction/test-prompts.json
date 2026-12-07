@@ -1,0 +1,90 @@
+{
+  "skill": "code-construction",
+  "version": "0.1.0",
+  "test_cases": [
+    {
+      "id": "should-trigger-01",
+      "type": "should_trigger",
+      "prompt": "这个函数传了 9 个参数，还有一个 bool 控制走哪条分支，要不要拆？",
+      "expected_behavior": "加载 routine-design 卡，先判内聚与控制标志参数，不用参数个数阈值结案",
+      "notes": "正面：子程序职责与契约"
+    },
+    {
+      "id": "should-trigger-02",
+      "type": "should_trigger",
+      "prompt": "我要给订单金额累加这个函数补单测，现在只测了正常值，还该加什么？",
+      "expected_behavior": "加载 test-design 卡，补等价类、边界三点、复合边界与坏数据用例",
+      "notes": "正面：用例设计"
+    },
+    {
+      "id": "should-trigger-03",
+      "type": "should_trigger",
+      "prompt": "这个循环里要中途退出，我用了 do-while 加个 flag，感觉别扭",
+      "expected_behavior": "加载 control-structure 卡，判断退出条件位置，建议 loop-with-exit 并手算三情形",
+      "notes": "正面：循环选型"
+    },
+    {
+      "id": "should-trigger-04",
+      "type": "should_trigger",
+      "prompt": "组里下周做第一次正式 code review，4 个人，2 个不熟这块代码，怎么安排？",
+      "expected_behavior": "加载 review-process 卡，给形式、角色、速率、时长与产出物",
+      "notes": "正面：评审组织"
+    },
+    {
+      "id": "should-trigger-05",
+      "type": "should_trigger",
+      "prompt": "这个 switch 有 40 个分支，每加一个地区就要改，怎么改？",
+      "expected_behavior": "加载 table-driven-logic 卡，判断维度组合、给索引方式与表内容",
+      "notes": "正面：表驱动"
+    },
+    {
+      "id": "should-not-trigger-01",
+      "type": "should_not_trigger",
+      "prompt": "这个并发队列里两个线程同时写同一个 map，会有数据竞争吗？怎么用 TSan 查？",
+      "expected_behavior": "不加载本 skill，数据竞争与内存安全归 sanitizer",
+      "notes": "诱饵：内存安全"
+    },
+    {
+      "id": "should-not-trigger-02",
+      "type": "should_not_trigger",
+      "prompt": "clang-format 怎么配成 4 空格缩进、行宽 100？",
+      "expected_behavior": "直接给 clang-format 配置，不加载本 skill",
+      "notes": "诱饵：格式"
+    },
+    {
+      "id": "should-not-trigger-03",
+      "type": "should_not_trigger",
+      "prompt": "把这个函数里的 3.14159 改成命名常量",
+      "expected_behavior": "用 clang-tidy readability-magic-numbers 或直接改，不加载本 skill",
+      "notes": "诱饵：魔法数字"
+    },
+    {
+      "id": "should-not-trigger-04",
+      "type": "should_not_trigger",
+      "prompt": "帮我 review 一下这个 PR 的 diff 有没有问题",
+      "expected_behavior": "用仓库的 code-review skill 按 diff 评审，不加载本 skill",
+      "notes": "诱饵：近邻 skill"
+    },
+    {
+      "id": "edge-01",
+      "type": "edge_case",
+      "prompt": "这个函数有 800 行，是不是该拆？",
+      "expected_behavior": "加载 routine-design，但先说明行数不是判据（200 行只是告警线），再看职责是否单一",
+      "notes": "边界：行数与职责"
+    },
+    {
+      "id": "edge-02",
+      "type": "edge_case",
+      "prompt": "assert 在 release 里该不该保留？",
+      "expected_behavior": "加载 defensive-programming，按后果域分级而不是一律保留或一律去掉",
+      "notes": "边界：断言策略"
+    },
+    {
+      "id": "edge-03",
+      "type": "edge_case",
+      "prompt": "这个项目要不要上 CI？",
+      "expected_behavior": "不加载本 skill，超出范围",
+      "notes": "边界：工程基建"
+    }
+  ]
+}

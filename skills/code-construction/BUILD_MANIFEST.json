@@ -1,0 +1,42 @@
+{
+  "tool": "cangjie-tools v2.5.0",
+  "published_hashes": {
+    "SKILL.md": "00ea65d79ba96be77bd87615d5f83cc04efc5c6c350bff514b8aff109b284c6d",
+    "references/capabilities/control-structure.md": "344f5db8f742e11e5b18f01e2c843857ab7897845e17e364344b9e88fffe038b",
+    "references/capabilities/data-abstraction.md": "1ad1eb5b0ffa84dd89ce69de5d37bb0ee4bf3f3058ca587fcf53743eecc3a344",
+    "references/capabilities/debugging-discipline.md": "ee884a52bc2f1e179d7a2f3942017c7b1e3e96ff757236e545044045a2918dc8",
+    "references/capabilities/defensive-programming.md": "32a87225c6e54a48adf5eb131f32ce6b9acac6c7a9d8d3ea0bc9995eff2a6ade",
+    "references/capabilities/information-hiding.md": "7c4d0ef4e5dbfc519aaa01ecf4d09ed1bacb89a84258335bf5c55e5df3f4295a",
+    "references/capabilities/integration-strategy.md": "8ffbbbe817fb440811e2a3e4b0f7c18b68fd7480eb2f978dfb9c83c8cba24eb3",
+    "references/capabilities/performance-tuning.md": "691d586dca98c6aafb1d499e2661d39370b02acf70f3b85bae2c88e40c7c763b",
+    "references/capabilities/review-process.md": "001b95cbcfa28d5a693917945da475b93c40d3c735685cd55d6543e35b0d9495",
+    "references/capabilities/routine-design.md": "a7d0a9bfa48576b0cfc8a7ce2bec06f4827a095d8271f38fc1b16bc9db733264",
+    "references/capabilities/table-driven-logic.md": "955505d2e8506415f9fda7d3fb96d5a8b7ca9fd37d4073593a7b2461daf344b8",
+    "references/capabilities/test-design.md": "45a10d817a4ae4007940179efe9e13ee2955c6e5df2935257c56e2863b3b34ab",
+    "references/capability-index.md": "16118468da60594ba085bde9c545dfb5863aa338d2dcee4f886261aaf950e5e3",
+    "references/cheatsheet.md": "c4a355da528bf92bf629e9839e8521eb3be007530415cb485a1d4d5df4c89019",
+    "references/glossary.md": "413325a0b4bdb02cf9274b117243ed44ec32b1a1cc690225e164f98b73ac4012",
+    "references/overview.md": "069a4f28701d8cdecc6cf00b180bd818e64b6d8216fabb6aaa51fd14a2b02862",
+    "resources/clang-tidy-construction-checks.yaml": "dfcdcff78bf84eb32ff8cab5f99c7349615d965d016c3eee43c31ac04c938a62"
+  },
+  "note": "update/重编译前比对 published_hashes；检测到本地手改不得静默覆盖",
+  "bundle_id": "bundle.code-complete",
+  "bundle_sha256": "df4323ec542c470eccaa091cc28f0476368428e40f1ae8dbb74ef207487ff6f2",
+  "variant": "single",
+  "run_id": "run-20261207-163708-2cafe4",
+  "decision": {
+    "schema_version": 1,
+    "requested": "single",
+    "selected": "single",
+    "decision_policy": "single-first-v1",
+    "skill_budget": 8,
+    "promoted_count": 0,
+    "capability_count": 11,
+    "reasons": [
+      "用户显式选择 single，auto 决策器不覆盖用户选择"
+    ],
+    "alternative": "compact pack（1 个来源路由入口 + 0 个晋级 Skill，共 1 个可发现入口）",
+    "user_confirmed": true,
+    "preserve_strategy_on_update": true
+  }
+}

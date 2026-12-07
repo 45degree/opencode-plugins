@@ -1,0 +1,72 @@
+# Code Complete（第 2 版）中「可机械判定」条款的 clang-tidy 检查集
+#
+# 用途：把书里能由工具判定的规则从 skill 正文移出，交给工具执行。
+# 用法：把 Checks 追加到项目现有 .clang-tidy 的 Checks 列表；不要整体替换现有配置。
+#       CheckOptions 里的命名风格必须换成团队约定，否则不要启用 identifier-naming。
+#
+# 与书中条款的对应：
+#   命名约定（第 9 章）            -> readability-identifier-naming
+#   魔法数字/命名常量（11.1、11.7） -> readability-magic-numbers
+#   布尔表达式与否定条件（17.1）   -> readability-simplify-boolean-expr
+#   深嵌套/长函数（15、17.4）      -> readability-function-size（NestingThreshold）
+#   goto 限制（16.1）              -> cppcoreguidelines-avoid-goto
+#   case 缺省分支（14.2）          -> bugprone-switch-missing-default-case
+#   参数过多且易混（5.7）          -> readability-function-size + bugprone-easily-swappable-parameters
+#   未初始化变量（8.5）            -> cppcoreguidelines-init-variables
+
+Checks: >-
+  -*,
+  readability-identifier-naming,
+  readability-magic-numbers,
+  readability-simplify-boolean-expr,
+  readability-else-after-return,
+  readability-function-size,
+  readability-function-cognitive-complexity,
+  readability-braces-around-statements,
+  readability-duplicate-include,
+  readability-redundant-control-flow,
+  bugprone-easily-swappable-parameters,
+  bugprone-branch-clone,
+  bugprone-switch-missing-default-case,
+  cppcoreguidelines-avoid-goto,
+  cppcoreguidelines-init-variables,
+  modernize-use-nullptr,
+  modernize-use-override,
+  performance-unnecessary-copy-initialization
+
+CheckOptions:
+  # 以下命名风格是占位默认值，必须替换为团队约定后再启用。
+  - key: readability-identifier-naming.VariableCase
+    value: lower_case
+  - key: readability-identifier-naming.FunctionCase
+    value: lower_case
+  - key: readability-identifier-naming.ClassCase
+    value: CamelCase
+  - key: readability-identifier-naming.StructCase
+    value: CamelCase
+  - key: readability-identifier-naming.EnumCase
+    value: CamelCase
+  - key: readability-identifier-naming.EnumConstantCase
+    value: CamelCase
+  - key: readability-identifier-naming.ConstantCase
+    value: UPPER_CASE
+  - key: readability-identifier-naming.MemberCase
+    value: lower_case
+  # 0/1/2 是控制流与索引的常见值，不应被当作魔法数字。
+  - key: readability-magic-numbers.IgnoredIntegerValues
+    value: '0;1;2'
+  # 书中的经验阈值：200 行以上需要警惕，4 层以上嵌套需要扁平化。
+  # 这是告警线，不是拆分依据；拆分判据见 code-construction 的 routine-design 卡。
+  - key: readability-function-size.LineThreshold
+    value: '200'
+  - key: readability-function-size.NestingThreshold
+    value: '4'
+  - key: readability-function-size.ParameterThreshold
+    value: '7'
+  - key: bugprone-easily-swappable-parameters.MinimumLength
+    value: '3'
+
+# 编译器告警（与上面互补，必须开启）：
+#   -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion
+#   -Wswitch-enum -Wimplicit-fallthrough -Wunused -Wnull-dereference
+# CI 中建议 -Werror，但先在本地把存量清完，不要用抑制注释大面积掩盖。
