@@ -256,7 +256,19 @@ sources = ["core.cpp", "more.cpp"]
                 "2",
             ],
             cwd=project.root,
-            env={**os.environ, "PYTHONPATH": str(TESTS)},
+            env={
+                **os.environ,
+                # The package may be importable from PYTHONPATH only, as where
+                # the tests run against the pyz.
+                "PYTHONPATH": os.pathsep.join(
+                    [str(TESTS)]
+                    + [
+                        item
+                        for item in os.environ.get("PYTHONPATH", "").split(os.pathsep)
+                        if item
+                    ]
+                ),
+            },
             capture_output=True,
             text=True,
             timeout=120,
