@@ -8,6 +8,9 @@
 __pycache__/
 *.pyc
 dist/
+node_modules
+!.opencode/dist/
+!.opencode/dist/**
 build/
 *.egg-info/
 

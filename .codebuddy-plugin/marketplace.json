@@ -1,0 +1,31 @@
+{
+  "name": "45degree-skills",
+  "description": "45degree skills: technical documentation plugin for CodeBuddy and OpenCode.",
+  "owner": {
+    "name": "45degree"
+  },
+  "version": "0.1.0",
+  "plugins": [
+    {
+      "name": "tech-docs",
+      "source": "./plugins/tech-docs",
+      "description": "Developer technical documentation skills: research, writing, and review for technology selection and algorithm evaluation.",
+      "version": "0.1.0",
+      "author": {
+        "name": "45degree"
+      },
+      "repository": "https://github.com/45degree/skills",
+      "license": "MIT",
+      "keywords": [
+        "technical-writing",
+        "documentation",
+        "mermaid",
+        "typst",
+        "docs-research",
+        "docs-write",
+        "docs-review"
+      ],
+      "strict": true
+    }
+  ]
+}

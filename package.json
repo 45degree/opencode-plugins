@@ -1,0 +1,14 @@
+{
+  "name": "45degree-skills",
+  "version": "0.1.0",
+  "private": true,
+  "description": "45degree skills repository and tech-docs plugin build tooling.",
+  "scripts": {
+    "build:tech-docs": "node scripts/build-tech-docs.mjs",
+    "check:tech-docs": "node scripts/build-tech-docs.mjs --check",
+    "test": "node --test tests/*.test.mjs && node scripts/build-tech-docs.mjs --check"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

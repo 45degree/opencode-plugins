@@ -1,0 +1,21 @@
+{
+  "name": "tech-docs",
+  "version": "0.1.0",
+  "description": "Developer technical documentation skills: research, writing, and review for technology selection and algorithm evaluation.",
+  "author": {
+    "name": "45degree"
+  },
+  "homepage": "https://github.com/45degree/skills",
+  "repository": "https://github.com/45degree/skills",
+  "license": "MIT",
+  "keywords": [
+    "technical-writing",
+    "documentation",
+    "mermaid",
+    "typst",
+    "docs-research",
+    "docs-write",
+    "docs-review"
+  ],
+  "skills": "./skills/"
+}
