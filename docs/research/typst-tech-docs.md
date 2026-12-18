@@ -73,6 +73,8 @@
 - Typst Universe 的包都在 `preview` 命名空间下，导入时必须写完整版本：`#import "@preview/{name}:{version}"` 或 `typst init @preview/{name}:{version}`（[typst/packages README](https://github.com/typst/packages/blob/main/README.md)）。
 - 编译器会按需下载包并缓存到 `{cache-dir}/typst/packages/preview`；Linux 下通常是 `~/.cache/typst/packages/preview`。本地包可放在 `{data-dir}/typst/packages/local/...` 并以 `@local/...` 导入（同上）。
 - 每个包的许可证由各自的 `typst.toml` 声明；本节候选均核对过仓库中的 `typst.toml` 或 `typst/packages` 索引记录。截至 2026-12-18 的索引文件含 5510 条版本记录，许可证以 MIT/MIT-0 为主，也有 GPL、LGPL、MPL 等（[Typst Universe 索引](https://packages.typst.org/preview/index.json)）。
+- 模板机制：模板包必须在 `typst.toml` 中声明 `[template]`，`typst init` 会复制 `template.path` 目录；`typst init @preview/<name>` 省略版本时默认使用最新版本（[manifest.md](https://github.com/typst/packages/blob/main/docs/manifest.md)、[CLI args.rs](https://github.com/typst/typst/blob/main/crates/typst-cli/src/args.rs)）。Universe 没有独立的 `template` category，模板通过 `[template]` 声明，在搜索页按 Kind 筛选；出版类 category 含 `report`、`book` 等（[CATEGORIES.md](https://github.com/typst/packages/blob/main/docs/CATEGORIES.md)）。
+- 许可约束：包必须使用 OSI 认可的许可证或允许的 CC 许可证；官方建议模板目录至少采用无需署名、无需随附许可证文本的许可证，如 MIT-0 或 0BSD（[licensing.md](https://github.com/typst/packages/blob/main/docs/licensing.md)）。已发布版本通常不修改或删除，修复通过发新版本完成（[提交指南](https://github.com/typst/packages/blob/main/docs/README.md)）。
 
 ### 2.3 v1 模板候选（已核实信息 + 建议）
 
@@ -80,7 +82,11 @@
 | --- | --- | --- | --- | --- |
 | `@preview/ilm` | 3.1.0 / Typst 0.15.0 | MIT-0 | 面向非虚构报告和书籍；标题页、目录、图/表/代码索引、章标题页脚；示例需要 IBM Plex Mono 与 Lato 字体 | 推荐作为英文技术报告 v1 版式基线；需补中文字体栈，并检查包是否持续更新（2026-12-01 更新） |
 | `@preview/bookly` | 5.3.2 / 未声明 compiler | MIT | 学术书籍/论文；多主题、Tufte/marginalia 边注、英文/中文/法文/德文/意文/葡文/西文、前置/正文/附录/后置、目录/图目录/表目录/minitoc、子图 | 适合多章长文或系列文章；模板较重，2026 年 8 月以来主版本迭代较快，需锁版本 |
-| `@preview/maxipst` | 0.1.0 / Typst 0.15.0 | MIT | 中文报告：A4、Times New Roman + Noto Serif CJK SC、自动目录、三线表、中文图题/表题、圈号脚注、codly 代码高亮；依赖 `codly:2.0.0` | 0.1.0 很新（2026-12-14），不建议直接作为核心依赖；中文样式细节适合借到自维护模板 |
+| `@preview/neat-book` | 0.1.0 / Typst 0.15.0 | MIT | 面向中文教材、数学讲义和技术书籍；中英日韩字体支持、按章编号、三级目录、页眉显示书名与章名、Theorion 定理环境、algorithmic 算法环境、codly + codly-languages、Chicago author-date 文献、附录 A/B、按章重置公式/图/表/算法编号 | 中文技术书/长文最强候选之一；0.1.0 很新、采用量低（README 仍写“尚未发布”，但 registry 已有 0.1.0），`codly-languages` 仓库已于 2026-10-03 归档 |
+| `@preview/maxipst` | 0.1.0 / Typst 0.15.0 | MIT | 中文报告：A4、Times New Roman + Noto Serif CJK SC、自动目录、三线表、中文图题/表题、圈号脚注、codly 代码高亮；依赖 `codly:2.0.0` 与 `codly-languages:0.1.8` | 0.1.0 很新（2026-12-14），不建议直接作为核心依赖；中文样式细节适合借到自维护模板 |
+| `@preview/hanqing` | 0.1.1 / Typst 0.13.1 | MIT | 中文手册/规范：CJK 字体栈、封面图与保密标记、可选 TOC 样式、条目化侧栏/正文/备注、版本日期戳 | 适合中文手册、规范类长文；代码/文献能力未文档化 |
+| `@preview/scripst` | 1.1.3 / Typst 0.14.0 | MIT | article/report/book 三种模式；可选 TOC/页眉；Ratchet 统一公式、图、表、代码编号与引用；默认字体配置含中文字体 | 灵活度高，适合同时写单篇报告和系列文章；采用量一般 |
+| `@preview/reprobe` | 0.1.0 / Typst 0.13.0 | MIT | 双栏计算机科学 technical report；固定章节流（Abstract 到 References）、标题编号、IEEE 文献、US Letter；TOC/代码高亮未文档化 | 面向 CS 技术报告，版式偏固定，0.1.0 早期包 |
 | `@preview/unequivocal-ams` | 0.1.2 / Typst 0.12.0 | MIT-0 | 官方维护，单栏、定理/证明，稳定简洁 | 适合极简报告或算法理论文；缺少代码块主题和目录增强，适合当薄模板底座 |
 | `@preview/ssrn-scribe` | 0.11.0 / 未声明 compiler | MIT | 工作论文/预印本/一般学术稿；核心模板零外部包依赖，可选 CeTZ 图表辅助；英文 SSRN 风格 | 英文研究型长文可选；中文支持需自行配置 |
 | `@preview/ori` | 0.2.5 / Typst 0.13.0 | MIT | 中英文笔记、报告、文档模板 | 可作中文版式备选；功能细节需原型验证 |
@@ -88,9 +94,9 @@
 
 建议（非已核实结论）：
 
-1. v1 采用**仓库内自维护的薄模板**，以 `ilm:3.1.0` 或 `unequivocal-ams:0.1.2` 的版式为起点，只引入需要的包（`codly`、`lilaq`、`fletcher`、`algorithmic` 或 `lovelace`、`cjk-unbreak`），中文样式参考 `maxipst:0.1.0` 的字体栈和标题/图表题注配置。
-2. 如果目标输出是多章书籍或长篇白皮书，可评估 `bookly:5.3.2`，但要锁定版本并检查每次升级的破坏性变化。
-3. 不建议以 `charged-ieee` 或 `wonderous-book` 作为 v1 模板。
+1. v1 采用**仓库内自维护的薄模板**，以 `ilm:3.1.0` 或 `unequivocal-ams:0.1.2` 的版式为起点，只引入需要的包（`codly`、`lilaq`、`fletcher`、`algorithmic` 或 `lovelace`、`cjk-unbreak`），中文样式参考 `maxipst:0.1.0` 或 `neat-book:0.1.0` 的字体栈、标题和图表题注配置。
+2. 如果目标输出是多章中文技术书或教材，可优先评估 `neat-book:0.1.0`（功能组合最贴近）或 `bookly:5.3.2`（更成熟、更新活跃），但要锁定版本并检查每次升级的破坏性变化。
+3. 英文技术报告可评估 `ilm:3.1.0`、`reprobe:0.1.0`；中文手册/规范可看 `hanqing:0.1.1`；不建议以 `charged-ieee` 或 `wonderous-book` 作为 v1 模板。
 
 ---
 
@@ -103,6 +109,8 @@
 | Fletcher | 0.6.0 / Typst 0.15.0 | MIT（基于 CeTZ） | 节点与箭头图 DSL，适合流程图、状态机、架构图；自动节点间距与连线走向，中等语法成本 | 很高，版式整洁 | 自身 MIT，但依赖 CeTZ，许可证组合仍需检查 LGPL 传递影响 |
 | cetz-plot | 0.1.4 / Typst 0.13.1；要求 CeTZ >= 0.5.0 | LGPL-3.0-or-later | CeTZ 的绘图模块，支持折线图、柱状图、饼图、金字塔图、流程图等；中等语法成本 | 高，和 CeTZ 统一风格 | LGPL；包版本较旧，依赖 CeTZ 版本组合 |
 | Lilaq | Universe 索引 0.6.0 / Typst 0.13.0；上游主分支 `typst.toml` 已写 0.7.0 | MIT | 科学数据可视化，示例覆盖折线图、散点图、柱状图；语法接近声明式，中等成本 | 高，适合算法复杂度曲线、基准测试对比图 | 版本存在“索引已发布 0.6.0，上游主分支 0.7.0”的差异；包较新 |
+| dsviz | 0.2.2 / Typst 0.13.0 | MIT | 用紧凑文本 DSL 画 22 类数据结构/系统图：树、B-tree、链表、数组、栈、环缓冲、矩阵、图、邻接结构、位域、流水线、甘特图、时序图、波形和框图；`#show raw.where(lang: "ds"): ds` 直接嵌入，图中文字由 Typst 排版 | 很适合算法分析长文；内置 Rust/WASM 插件，需 Typst 0.13+；新包、采用量待观察 |
+| typed-dsa | 0.7.0 / 未单独核对最低 compiler（基于 CeTZ） | MIT（依赖 CeTZ） | 声明式数据结构/算法图，支持操作过渡与教学 trace（树旋转、AVL、Dijkstra、归并排序等） | 适合算法教学/分析长文；依赖 CeTZ，需检查 LGPL 传递影响 |
 | chronos | 0.3.0 / 未单独核对编译器 | Apache-2.0 | 基于 CeTZ 的时序图包 | 中高 | 依赖 CeTZ；使用面较窄 |
 | Mermaid（外部工具） | mermaid-cli 12.2.0 | MIT | 文本 DSL，自动布局；适合流程、时序、状态图 | 中高，但风格受 Mermaid 主题限制 | 不在 Typst 包索引中；需 Node/Chromium；SVG 的 `foreignObject` 与 Typst 不兼容风险（见第 4 节） |
 
@@ -111,8 +119,10 @@
 - `algorithmic:1.0.7`（MIT，Typst 0.13.0）：仿 LaTeX `algorithmicx` 的伪代码排版，适合算法长文（[仓库](https://github.com/typst-community/typst-algorithmic)）。
 - `lovelace:0.3.1`（MIT，Typst 0.13.0）：用嵌套列表写伪代码，灵活、低约束（[仓库](https://github.com/andreasKroepelin/lovelace)）。
 - `codly:2.0.0`（MIT，要求 Typst 0.15.0）：代码块行号、注解、主题、diff（[仓库](https://github.com/Dherse/codly)）。`zebraw:0.6.3`（MIT，Typst 0.14.0）更轻量，提供斑马纹行高亮（[仓库](https://github.com/hongjr03/typst-zebraw)）。
-- `glossarium:0.5.10`（MIT，Typst 0.13.0）：术语表/缩写表（[仓库](https://github.com/typst-community/glossarium)）。
+- `glossarium:0.5.10`（MIT，Typst 0.13.0）：术语表/缩写表（[仓库](https://github.com/typst-community/glossarium)）；另有 `abbr:0.3.1`（MIT）用于缩写表。
+- 文献与质量补充：`citrus:0.2.1`（MIT，Typst 0.14.0）提供纯 Typst CSL 处理，支持中英双语文献；`gb7714-bilingual:0.2.3`（MIT，Typst 0.14.0）提供 GB/T 7714-2015/2025 中英双语参考文献；`retrofit:0.3.0`（MIT，Typst 0.15.0）给参考文献加页码回链；`sanity:0.2.0`（MIT，Typst 0.14.0）检查未引用图片、未引用文献和丢失 label。
 - 表格优先使用 Typst 内置能力；`tablex:0.0.9` 作者也建议大多数场景改用内置 `table`（[tablex README](https://github.com/PgBiel/typst-tablex)）。
+- `codly-languages` 最新索引版本 0.1.9（MIT），其仓库 `swaits/typst-collection` 已于 2026-10-03 归档；依赖它的模板/文档需评估后续维护风险。
 
 建议（非已核实结论）：
 
@@ -243,7 +253,7 @@ quarto render report.qmd --to typst
 
 - 版本：Typst 0.15.1。
 - 模板：仓库内自维护模板，版式参考 `ilm:3.1.0` 或 `unequivocal-ams:0.1.2`；中文按 `maxipst:0.1.0` 的字体栈（Times New Roman + Noto Serif CJK SC）和 `cjk-unbreak` 思路配置。
-- 包：`lilaq`（数据图）、`fletcher`（流程图/架构图，注意 CeTZ 的 LGPL 依赖）、`algorithmic` 或 `lovelace`（伪代码）、`codly`（代码块）；均为固定版本导入。
+- 包：`lilaq`（数据图）、`fletcher`（流程图/架构图，注意 CeTZ 的 LGPL 依赖）、`dsviz` 或 `typed-dsa`（数据结构/算法图，按需）、`algorithmic` 或 `lovelace`（伪代码）、`codly`（代码块）；均为固定版本导入。
 - 导出：PDF 使用 `typst compile`；HTML 暂不纳入 v1，等 Typst HTML 脱离实验特性后再评估。
 
 ### 6.2 Markdown 源 -> PDF + HTML
@@ -269,7 +279,7 @@ quarto render report.qmd --to typst
 5. **Mermaid CLI 依赖重**：需要 Node.js >=22.13.0、Puppeteer/Chromium 及系统共享库；CI 容器需使用官方 Docker 或预装 Chromium。`mermaid-filter` 仍依赖旧版 mermaid-cli 10.x，维护风险高于直接调用 `mmdc`。
 6. **Quarto + Mermaid 在 Typst 输出的历史缺陷**：曾有复杂图渲染崩溃、brand 颜色不生效、SVG 输出写入原始 HTML 等问题；不同 Quarto 版本行为有差异，需用固定版本跑复杂流程图、时序图、多行标签和中文标签样例。
 7. **中文排版的剩余差距**：默认字体缺中文，需要显式安装并配置字体栈；源码换行可能引入额外空格；CJK-Latin 间距在 0.15 才修复对齐场景的不均问题；`clreq-gap` 仍列出其他差距，建议用目标字体和真实中文段落做 PDF/UA 与文本抽取验证（[clreq-gap](https://typst-doc-cn.github.io/clreq/)）。
-8. **模板成熟度**：`maxipst` 是 2026-12-14 才发布的 0.1.0；`bookly` 主版本迭代快；官方模板更新停在编译 0.12 时代。v1 采用自维护薄模板可以降低上游破坏性变更的影响。
+8. **模板成熟度**：`maxipst`、`neat-book`、`reprobe`、`hanqing` 等均为 0.1.x 新包，stars 和实际使用量很低；`bookly` 主版本迭代快；官方模板更新停在编译 0.12 时代；`codly-languages` 仓库已归档。v1 采用自维护薄模板、锁定版本并做编译回归可以降低上游变更影响。
 9. **Markdown 映射能力有限**：Pandoc/Quarto 对 Markdown 到 Typst 的模板变量和交叉引用能力有限；Markdown 中无法直接书写 Typst 包 API；Mermaid 图的编号需要依赖 Quarto crossref 或自定义预处理，不能默认继承 Typst 原生 label 机制。
 10. **未做本地编译验证**：本机没有 `typst`，且本次没有安装依赖；模板与流水线需要在原型阶段实际编译，尤其是中文字体、PDF/UA 标准、Mermaid PDF 嵌入和 Quarto 自带 Typst 版本。
 
@@ -280,9 +290,9 @@ quarto render report.qmd --to typst
 - Typst Releases：<https://github.com/typst/typst/releases>；v0.15.1：<https://github.com/typst/typst/releases/tag/v0.15.1>；v0.14.0：<https://github.com/typst/typst/releases/tag/v0.14.0>
 - Typst Changelog 0.15.0：<https://typst.app/docs/changelog/0.15.0/>
 - Typst 文档：HTML <https://typst.app/docs/reference/html/>、PDF <https://typst.app/docs/reference/pdf/>、Outline <https://typst.app/docs/reference/model/outline/>、Reference <https://typst.app/docs/reference/model/ref/>、Footnote <https://typst.app/docs/reference/model/footnote/>、Raw <https://typst.app/docs/reference/text/raw/>、Table <https://typst.app/docs/reference/model/table/>、Text <https://typst.app/docs/reference/text/text/>、Visualize <https://typst.app/docs/reference/visualize/>、Curve <https://typst.app/docs/reference/visualize/curve/>、Place <https://typst.app/docs/reference/layout/place/>
-- Typst 包仓库说明：<https://github.com/typst/packages/blob/main/README.md>；Universe 索引：<https://packages.typst.org/preview/index.json>
+- Typst 包仓库说明：<https://github.com/typst/packages/blob/main/README.md>；Universe 索引：<https://packages.typst.org/preview/index.json>；模板与许可规范：<https://github.com/typst/packages/blob/main/docs/manifest.md>、<https://github.com/typst/packages/blob/main/docs/licensing.md>、<https://github.com/typst/packages/blob/main/docs/CATEGORIES.md>
 - 官方模板仓库：<https://github.com/typst/templates>
-- 模板与包源码/清单：`typst/packages` preview 路径（如 `packages/preview/ilm/3.1.0/typst.toml`、`packages/preview/bookly/5.3.2/typst.toml`、`packages/preview/cetz/0.5.3/typst.toml` 等）；仓库 README：<https://github.com/talal/ilm>、<https://github.com/maucejo/bookly>、<https://github.com/MaxforCherubim/maxipst>、<https://github.com/cetz-package/cetz>、<https://github.com/fletcher-package/fletcher>、<https://github.com/cetz-package/cetz-plot>、<https://github.com/lilaq-project/lilaq>
+- 模板与包源码/清单：`typst/packages` preview 路径（如 `packages/preview/ilm/3.1.0/typst.toml`、`packages/preview/bookly/5.3.2/typst.toml`、`packages/preview/cetz/0.5.3/typst.toml` 等）；仓库 README：<https://github.com/talal/ilm>、<https://github.com/maucejo/bookly>、<https://github.com/MaxforCherubim/maxipst>、<https://github.com/xiong-ZH-zq/neat-book>、<https://codeberg.org/songwupei/hanqing>、<https://github.com/An-314/scripst>、<https://github.com/ih1d/reprobe>、<https://github.com/cetz-package/cetz>、<https://github.com/fletcher-package/fletcher>、<https://github.com/cetz-package/cetz-plot>、<https://github.com/lilaq-project/lilaq>、<https://github.com/wesleyel/dsviz>、<https://github.com/GeronimoCastano/typed-dsa>
 - Noto CJK：<https://github.com/notofonts/noto-cjk>；Noto CJK 许可证：<https://github.com/notofonts/noto-cjk/blob/main/Sans/LICENSE>
 - cjk-unbreak：<https://typst.app/universe/package/cjk-unbreak>；clreq-gap：<https://typst-doc-cn.github.io/clreq/>
 - Pandoc MANUAL：<https://pandoc.org/MANUAL.html>；Pandoc Releases：<https://pandoc.org/releases.html>
