@@ -1,4 +1,4 @@
-// Compilable example for the thin Typst template.
+// Compilable example for the thin Typst template and diagram recipes.
 // Build from this directory:
 //   TYPST_FONT_PATHS=/path/to/fonts typst compile example.typ example.pdf
 #import "tech-doc.typ": *
@@ -49,6 +49,19 @@
   caption: [Recall\@10 对比（虚构示例数据）],
   alt: "柱状图：HNSW 94%，IVF-PQ 88%，Flat 99%。",
 ) <fig-recall>
+
+#figure(
+  lq.diagram(
+    width: 15.5cm,
+    height: 5.4cm,
+    xaxis: (label: [候选数 k], ticks: ((10, [10]), (20, [20]), (50, [50]), (100, [100]))),
+    yaxis: (label: [Recall\@k / %]),
+    lq.plot((10, 20, 50, 100), (72, 84, 93, 96), stroke: rgb("#1d4ed8"), mark: "o", label: [HNSW]),
+    lq.plot((10, 20, 50, 100), (68, 80, 90, 95), stroke: rgb("#f59e0b"), mark: "s", label: [IVF-PQ]),
+  ),
+  caption: [Recall\@k 随候选数变化（虚构示例数据；环境：单机 16 vCPU / 64 GB）],
+  alt: "折线图：HNSW 与 IVF-PQ 的 Recall@k 都随候选数增加而上升，HNSW 略高。",
+) <fig-recall-curve>
 
 #figure(
   diagram(

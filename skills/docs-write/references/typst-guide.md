@@ -2,6 +2,8 @@
 
 本指南对应 `docs-write` 的 Typst 源分支，基于 Typst 0.15.1 与仓库薄模板 [tech-doc.typ](../templates/typst/tech-doc.typ) 的实际编译验证。可编译样例见 [example.typ](../templates/typst/example.typ)。
 
+图表必要性、默认出图、图型选择、数据图与可访问性规则见 [diagrams.md](diagrams.md)；本指南给可编译配方、固定版本与常见坑。
+
 ## 1. 环境与版本
 
 | 组件 | 固定版本 / 要求 | 用途 |
@@ -133,6 +135,29 @@ x 轴必须用数值坐标，中文候选名放在手工 `ticks` 中。直接把
 ```
 
 正文引用 `@fig-recall`。图中数值、单位与对比表保持一致；示例数据在图题说明。
+
+### Lilaq 0.6.0：折线图
+
+趋势/权衡数据画折线图时，x 轴用数值，颜色、标记与图例同时编码。只能用证据台账中的实测或引用数据；没有数据就给表或验证计划。
+
+```typst
+#import "@preview/lilaq:0.6.0" as lq
+
+#figure(
+  lq.diagram(
+    width: 15.5cm,
+    height: 6cm,
+    xaxis: (label: [候选数 k], ticks: ((10, [10]), (20, [20]), (50, [50]), (100, [100]))),
+    yaxis: (label: [Recall\@k / %]),
+    lq.plot((10, 20, 50, 100), (72, 84, 93, 96), stroke: rgb("#1d4ed8"), mark: "o", label: [HNSW]),
+    lq.plot((10, 20, 50, 100), (68, 80, 90, 95), stroke: rgb("#f59e0b"), mark: "s", label: [IVF-PQ]),
+  ),
+  caption: [Recall\@k 随候选数变化（示例数据；环境：单机 16 vCPU / 64 GB）],
+  alt: "折线图：HNSW 与 IVF-PQ 的 Recall@k 都随候选数增加而上升，HNSW 略高。",
+) <fig-recall-curve>
+```
+
+图注写明误差条类型（SD / SEM / CI）、样本量 n、缺失数据与统计标记；配色用色盲友好方案并配合形状或线型，具体见 [diagrams.md](diagrams.md)。
 
 ### Fletcher 0.6.0：流程 / 架构图
 
