@@ -22,7 +22,7 @@ typst --version
 typst fonts --font-path /path/to/fonts | grep -i "Noto.*CJK"
 ```
 
-注意：
+环境提示：
 
 - 系统默认字体不含中文，未传字体路径会出现缺字或回退。
 - 包索引来自 packages.typst.org；首次编译自动下载并缓存到 `~/.cache/typst/packages/preview`。离线或网络不稳时先预热缓存；遇到 TLS EOF 或连接中断直接重试。
@@ -77,17 +77,13 @@ TYPST_FONT_PATHS=/path/to/fonts typst compile main.typ main.pdf
 typst compile --font-path /path/to/fonts main.typ main.pdf
 ```
 
-交付要求：
+交付前确认退出码为 0 且无警告，打开 PDF 检查页数与关键页面。缺少 `typst` CLI、字体或包时，停止并报告“未编译 + 原因 + 复现命令”，只陈述实际编译结果。
 
-- 交付 `.typ` 源码与编译后的 PDF，默认同名（`main.typ` → `main.pdf`）。
-- 退出码为 0 且无警告才算编译通过；打开 PDF 或查看页数确认版式。
-- 编译示例自检（输出放仓库外，避免提交生成物）：
+编译示例自检（输出放仓库外，保持仓库不含生成物）：
 
-  ```bash
-  TYPST_FONT_PATHS=/tmp/opencode/fonts typst compile example.typ /tmp/opencode/docs-write-example.pdf
-  ```
-
-- 缺少 `typst` CLI、字体或包下载失败时，停止并报告“未编译 + 原因 + 复现命令”，不得声称已生成 PDF，也不得交付空文件。
+```bash
+TYPST_FONT_PATHS=/tmp/opencode/fonts typst compile example.typ /tmp/opencode/docs-write-example.pdf
+```
 
 ## 3. 片段与用法
 
@@ -217,7 +213,7 @@ x 轴必须用数值坐标，中文候选名放在手工 `ticks` 中。直接把
 )
 ```
 
-该包排版行号与缩进观感一般；算法不复杂或排版异常时，退回普通代码块，正文说明伪代码含义即可。不要为排版牺牲正确性。
+该包排版行号与缩进观感一般；算法不复杂或排版异常时，退回普通代码块，正文说明伪代码含义即可。正确性优先于排版观感。
 
 ### codly 2.0.0：代码块
 
@@ -247,11 +243,9 @@ def recall_at_k(hits, truth):
 | 找不到 `tech-doc.typ` | 模板未复制到文档目录 | 复制模板并用相对路径 `#import "tech-doc.typ": *` |
 | 表格题注在下方 | 未把表格包进 `figure` 或未套用模板 | 用 `#figure(table(...), caption: [...])` 并套 `tech-doc` |
 
-## 5. 边界与交付
+## 5. 交付与未编译报告
 
-- 不提供 HTML 导出；Typst 的 `--features html` 属实验能力，v1 不使用。
-- 不使用 LaTeX、tectonic 或 APA 排版与引用格式。
-- 不提交编译产生的 PDF、PNG 到 skill 仓库；交付给用户的 PDF 放在用户文档目录。
+- 编译产生的 PDF、PNG 不进入 skill 仓库；交付给用户的 PDF 放在用户文档目录。
 - 未编译报告模板：
 
   ```text
