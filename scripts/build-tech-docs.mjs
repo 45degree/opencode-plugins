@@ -90,8 +90,9 @@ async function walkFiles(dir, base = dir) {
 }
 
 async function readVersion(root) {
-  const version = (await readFile(join(root, "tech-docs/VERSION"), "utf8")).trim()
-  if (!SEMVER.test(version)) throw new Error(`Invalid semver in tech-docs/VERSION: ${version}`)
+  const pkg = await readJson(join(root, "package.json"))
+  const version = typeof pkg.version === "string" ? pkg.version.trim() : ""
+  if (!SEMVER.test(version)) throw new Error(`Invalid semver in package.json version: ${version}`)
   return version
 }
 

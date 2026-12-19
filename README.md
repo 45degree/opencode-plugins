@@ -28,7 +28,7 @@
 /reload-plugins
 ```
 
-安装后可用 `/tech-docs:docs-research`、`/tech-docs:docs-write`、`/tech-docs:docs-review`，模型也可以按描述自动触发。CodeBuddy 根插件会扫描仓库根 `skills/`，因此仓库现有的工程 skill（`code-construction`）也随同一插件提供，可按 `/tech-docs:<skill-name>` 调用。CodeBuddy 更新按版本缓存，发版时需递增 `tech-docs/VERSION`。
+安装后可用 `/tech-docs:docs-research`、`/tech-docs:docs-write`、`/tech-docs:docs-review`，模型也可以按描述自动触发。CodeBuddy 根插件会扫描仓库根 `skills/`，因此仓库现有的工程 skill（`code-construction`）也随同一插件提供，可按 `/tech-docs:<skill-name>` 调用。CodeBuddy 更新按版本缓存，发版时需递增根 `package.json` 的 `version`。
 
 ### OpenCode
 
@@ -51,7 +51,6 @@ skills/                                         # 根 skills/：全部手写源�
 .opencode/package.json                          # OpenCode 插件包（exports -> dist/index.js）
 .opencode/src/                                  # OpenCode 插件 TypeScript 源码
 .opencode/dist/index.js                         # esbuild 单文件产物（提交到 git）
-tech-docs/VERSION                               # 单一版本源
 scripts/build-tech-docs.mjs                     # 构建与 --check
 ```
 
@@ -68,7 +67,7 @@ npm test
 
 `npm run build:tech-docs` 会：
 
-1. 读取 `tech-docs/VERSION` 并同步到根 `.codebuddy-plugin/plugin.json`、市场条目与 OpenCode `package.json`。
+1. 读取根 `package.json` 的 `version` 并同步到根 `.codebuddy-plugin/plugin.json`、市场条目与 OpenCode `package.json`。
 2. 将根 `skills/` 下全部技能（当前 4 个）的正文、frontmatter 与辅助文件内联进 OpenCode 源码，保留 `autoinvoke` 标记，并用 esbuild 打包到 `.opencode/dist/index.js`（`@opencode/plugin` 外部化）。
 
 修改 `skills/`、插件源码或版本后重新运行构建并提交生成产物；`npm run check:tech-docs` 检查漂移。
