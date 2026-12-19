@@ -1,7 +1,7 @@
 {
   "name": "45degree-tech-docs-opencode",
   "version": "0.1.0",
-  "description": "OpenCode plugin for 45degree technical documentation skills (docs-research, docs-write, docs-review).",
+  "description": "OpenCode plugin for 45degree skills: technical documentation and C++ engineering workflows.",
   "license": "MIT",
   "private": true,
   "type": "module",

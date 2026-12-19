@@ -1,7 +1,7 @@
 {
   "name": "tech-docs",
   "version": "0.1.0",
-  "description": "Developer technical documentation skills: research, writing, and review for technology selection and algorithm evaluation.",
+  "description": "45degree skills for technical documentation and C++ engineering workflows.",
   "author": {
     "name": "45degree"
   },
@@ -15,7 +15,9 @@
     "typst",
     "docs-research",
     "docs-write",
-    "docs-review"
+    "docs-review",
+    "cpp",
+    "architecture"
   ],
   "skills": "./skills/"
 }

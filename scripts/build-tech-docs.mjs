@@ -2,16 +2,15 @@
 // Build and check the tech-docs plugin artifacts.
 // Usage: node scripts/build-tech-docs.mjs [--check] [--root <repo>]
 import { createHash } from "node:crypto"
-import { chmod, cp, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join, relative, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 
-export const SKILL_IDS = ["docs-research", "docs-write", "docs-review"]
 const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/
 const MANIFEST_PATHS = {
   marketplace: ".codebuddy-plugin/marketplace.json",
-  plugin: "plugins/tech-docs/.codebuddy-plugin/plugin.json",
+  plugin: ".codebuddy-plugin/plugin.json",
   opencode: ".opencode/package.json",
 }
 
@@ -32,12 +31,25 @@ export function parseSkillMarkdown(raw) {
   const lines = match[1].split(/\r?\n/)
   let name
   let description
+  let autoinvoke = true
   for (let i = 0; i < lines.length; i += 1) {
     const keyMatch = lines[i].match(/^([A-Za-z0-9_-]+):(?:\s*(.*))?$/)
     if (!keyMatch) continue
     const [, key, rawValue = ""] = keyMatch
     const value = rawValue.trim()
     if (key === "name") name = stripQuotes(value)
+    if (key === "disable-model-invocation") {
+      autoinvoke = stripQuotes(value).toLowerCase() !== "true"
+    }
+    if (key === "metadata") {
+      let j = i + 1
+      while (j < lines.length && (lines[j].trim() === "" || /^\s+/.test(lines[j]))) {
+        const nested = lines[j].match(/^\s+opencode\/autoinvoke:\s*(.*)$/)
+        if (nested) autoinvoke = stripQuotes(nested[1]).toLowerCase() !== "false"
+        j += 1
+      }
+      i = j - 1
+    }
     if (key === "description") {
       if (/^[|>][+-]?$/.test(value)) {
         const block = []
@@ -58,7 +70,7 @@ export function parseSkillMarkdown(raw) {
   if (!name) throw new Error("SKILL.md is missing frontmatter name")
   if (!description) throw new Error("SKILL.md is missing frontmatter description")
   const body = raw.slice(match[0].length).replace(/^\r?\n/, "")
-  return { name, description, body }
+  return { name, description, body, autoinvoke }
 }
 
 async function walkFiles(dir, base = dir) {
@@ -83,9 +95,27 @@ async function readVersion(root) {
   return version
 }
 
+export async function discoverSkillIds(root) {
+  const skillsRoot = join(root, "skills")
+  const entries = await readdir(skillsRoot, { withFileTypes: true })
+  const ids = []
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue
+    try {
+      const info = await stat(join(skillsRoot, entry.name, "SKILL.md"))
+      if (info.isFile()) ids.push(entry.name)
+    } catch {
+      // Directories without SKILL.md are not skills.
+    }
+  }
+  ids.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+  if (ids.length === 0) throw new Error("No skills found under skills/")
+  return ids
+}
+
 export async function collectSkills(root, version) {
   const skills = []
-  for (const id of SKILL_IDS) {
+  for (const id of await discoverSkillIds(root)) {
     const skillDir = join(root, "skills", id)
     const skillFile = join(skillDir, "SKILL.md")
     let raw
@@ -113,6 +143,7 @@ export async function collectSkills(root, version) {
       name: parsed.name,
       description: parsed.description,
       body: parsed.body,
+      autoinvoke: parsed.autoinvoke,
       files,
     })
   }
@@ -191,58 +222,12 @@ export async function syncVersions(root, version, { check }) {
   return problems.filter(Boolean)
 }
 
-export async function syncCodeBuddySkills(root, bundle, { check }) {
-  const targetRoot = join(root, "plugins/tech-docs/skills")
-  if (!check) {
-    await rm(targetRoot, { recursive: true, force: true })
-    await mkdir(targetRoot, { recursive: true })
-    for (const skill of bundle.skills) {
-      await cp(join(root, "skills", skill.id), join(targetRoot, skill.id), {
-        recursive: true,
-        preserveTimestamps: false,
-      })
-    }
-    return []
-  }
-
-  const problems = []
-  const existing = await walkFiles(targetRoot).catch(() => null)
-  if (existing === null) return ["plugins/tech-docs/skills is missing; run npm run build:tech-docs"]
-  const expected = bundle.skills.flatMap((skill) =>
-    skill.files.map((file) => `${skill.id}/${file.path}`),
-  )
-  const missing = expected.filter((file) => !existing.includes(file))
-  const extra = existing.filter((file) => !expected.includes(file))
-  if (missing.length) problems.push(`CodeBuddy skill copies missing: ${missing.join(", ")}`)
-  if (extra.length) problems.push(`CodeBuddy skill copies have unexpected files: ${extra.join(", ")}`)
-  for (const skill of bundle.skills) {
-    for (const file of skill.files) {
-      const target = join(targetRoot, skill.id, ...file.path.split("/"))
-      try {
-        const bytes = await readFile(target)
-        const expectedBytes =
-          file.encoding === "base64"
-            ? Buffer.from(file.content, "base64")
-            : Buffer.from(file.content, "utf8")
-        if (!bytes.equals(expectedBytes)) {
-          problems.push(`CodeBuddy skill copy differs from source: plugins/tech-docs/skills/${skill.id}/${file.path}`)
-        }
-      } catch {
-        // Missing files are already reported above.
-      }
-    }
-  }
-  return problems
-}
-
 export async function run({ root = resolve(dirname(fileURLToPath(import.meta.url)), ".."), check = false } = {}) {
   const version = await readVersion(root)
   const bundle = await collectSkills(root, version)
   const dist = await bundleOpenCode(root, bundle)
   const distPath = join(root, ".opencode/dist/index.js")
-  const versionProblems = await syncVersions(root, version, { check })
-  const leafProblems = await syncCodeBuddySkills(root, bundle, { check })
-  const problems = [...versionProblems, ...leafProblems]
+  const problems = await syncVersions(root, version, { check })
 
   if (await readdir(join(root, ".opencode")).then((names) => names.includes("skills")).catch(() => false)) {
     problems.push(".opencode/skills must not exist; OpenCode skill content is embedded in dist/index.js")

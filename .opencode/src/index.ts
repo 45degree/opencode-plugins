@@ -15,6 +15,7 @@ interface EmbeddedSkill {
   name: string
   description: string
   body: string
+  autoinvoke: boolean
   files: EmbeddedFile[]
 }
 
@@ -89,7 +90,7 @@ export default Plugin.define({
           id: Skill.ID.make(skill.id),
           name: Skill.Name.make(skill.name),
           description: skill.description,
-          autoinvoke: true,
+          autoinvoke: skill.autoinvoke,
           path: Skill.Info.fields.path.make(skill.path),
           content: skill.body,
         })

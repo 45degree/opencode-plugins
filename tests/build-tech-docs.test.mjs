@@ -15,6 +15,22 @@ test("parses quoted inline frontmatter", () => {
   const parsed = parseSkillMarkdown(raw)
   assert.equal(parsed.name, "docs-review")
   assert.equal(parsed.description, "Review technical docs.")
+  assert.equal(parsed.autoinvoke, true)
+})
+
+test("respects disable-model-invocation and opencode autoinvoke metadata", () => {
+  const manual = parseSkillMarkdown(
+    ["---", "name: cpp-architecture-setup", "description: Setup.", "disable-model-invocation: true", "metadata:", "  opencode/autoinvoke: false", "---", "Body"].join("\n"),
+  )
+  assert.equal(manual.autoinvoke, false)
+  const explicit = parseSkillMarkdown(
+    ["---", "name: demo", "description: Demo.", "metadata:", "  opencode/autoinvoke: false", "---", "Body"].join("\n"),
+  )
+  assert.equal(explicit.autoinvoke, false)
+  const enabled = parseSkillMarkdown(
+    ["---", "name: demo", "description: Demo.", "disable-model-invocation: false", "metadata:", "  opencode/autoinvoke: true", "---", "Body"].join("\n"),
+  )
+  assert.equal(enabled.autoinvoke, true)
 })
 
 test("rejects missing frontmatter fields", () => {
