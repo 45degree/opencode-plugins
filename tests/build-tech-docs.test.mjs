@@ -20,7 +20,7 @@ test("parses quoted inline frontmatter", () => {
 
 test("respects disable-model-invocation and opencode autoinvoke metadata", () => {
   const manual = parseSkillMarkdown(
-    ["---", "name: cpp-architecture-setup", "description: Setup.", "disable-model-invocation: true", "metadata:", "  opencode/autoinvoke: false", "---", "Body"].join("\n"),
+    ["---", "name: manual-only", "description: Setup.", "disable-model-invocation: true", "metadata:", "  opencode/autoinvoke: false", "---", "Body"].join("\n"),
   )
   assert.equal(manual.autoinvoke, false)
   const explicit = parseSkillMarkdown(

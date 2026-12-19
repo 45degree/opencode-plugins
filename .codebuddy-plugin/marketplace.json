@@ -9,7 +9,7 @@
     {
       "name": "tech-docs",
       "source": "./",
-      "description": "45degree skills: technical documentation for technology selection and algorithm evaluation, plus C++ construction and architecture skills.",
+      "description": "45degree skills: technical documentation for technology selection and algorithm evaluation, plus C++ construction skills.",
       "version": "0.1.0",
       "author": {
         "name": "45degree"

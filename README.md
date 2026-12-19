@@ -3,7 +3,7 @@
 面向开发者的 skills 集合：技术文档与 C++ 工程。仓库根 `skills/` 下的全部 skill 同时进入 CodeBuddy 与 OpenCode 插件：
 
 - 技术文档：`docs-research`、`docs-write`、`docs-review`（下表）。
-- C++ 工程：`code-construction`、`cpp-architecture-check`、`cpp-architecture-setup`（沿用各自 `SKILL.md`；`cpp-architecture-setup` 保留 `disable-model-invocation` / `opencode/autoinvoke: false`，不自动触发）。
+- C++ 工程：`code-construction`（沿用其 `SKILL.md`）。
 
 三个技术文档 skill 的概要：
 
@@ -28,7 +28,7 @@
 /reload-plugins
 ```
 
-安装后可用 `/tech-docs:docs-research`、`/tech-docs:docs-write`、`/tech-docs:docs-review`，模型也可以按描述自动触发。CodeBuddy 根插件会扫描仓库根 `skills/`，因此仓库现有的工程 skills（`code-construction`、`cpp-architecture-check`、`cpp-architecture-setup`）也随同一插件提供，可按 `/tech-docs:<skill-name>` 调用。CodeBuddy 更新按版本缓存，发版时需递增 `tech-docs/VERSION`。
+安装后可用 `/tech-docs:docs-research`、`/tech-docs:docs-write`、`/tech-docs:docs-review`，模型也可以按描述自动触发。CodeBuddy 根插件会扫描仓库根 `skills/`，因此仓库现有的工程 skill（`code-construction`）也随同一插件提供，可按 `/tech-docs:<skill-name>` 调用。CodeBuddy 更新按版本缓存，发版时需递增 `tech-docs/VERSION`。
 
 ### OpenCode
 
@@ -36,7 +36,7 @@
 opencode plugin add 'github:45degree/skills#main::path:.opencode'
 ```
 
-需要固定版本时把 `main` 换成 tag 或完整 commit SHA。插件 ID 为 `45degree.tech-docs`，内联仓库根 `skills/` 下全部技能（当前 6 个：`docs-research`、`docs-write`、`docs-review`、`code-construction`、`cpp-architecture-check`、`cpp-architecture-setup`），并注册同名命令 `tech-docs:<skill-id>`。`cpp-architecture-setup` 不自动触发，仍可通过命令或显式加载使用。
+需要固定版本时把 `main` 换成 tag 或完整 commit SHA。插件 ID 为 `45degree.tech-docs`，内联仓库根 `skills/` 下全部技能（当前 4 个：`docs-research`、`docs-write`、`docs-review`、`code-construction`），并注册同名命令 `tech-docs:<skill-id>`。
 
 `.opencode` 包只包含 `package.json` 与打包后的 `dist/index.js`；技能内容在构建时内联。插件启动时会把 `references/`、`templates/` 等辅助文件物化到 `$XDG_CACHE_HOME/opencode/tech-docs-skills/<hash>/<skill-id>/`（默认 `~/.cache/opencode/...`）。如果 OpenCode 配置了 `external_directory` 为 `ask`/`deny`，需要放行该缓存目录。
 
@@ -45,7 +45,7 @@ opencode plugin add 'github:45degree/skills#main::path:.opencode'
 ```text
 skills/                                         # 根 skills/：全部手写源（中文）
   docs-research|docs-write|docs-review/         # 技术文档三个 skill
-  code-construction|cpp-architecture-*/         # 仓库现有工程 skills
+  code-construction/                           # 仓库现有工程 skill
 .codebuddy-plugin/marketplace.json              # CodeBuddy Git 市场清单（source: "./"）
 .codebuddy-plugin/plugin.json                   # CodeBuddy 根插件清单（扫描根 skills/）
 .opencode/package.json                          # OpenCode 插件包（exports -> dist/index.js）
@@ -69,9 +69,9 @@ npm test
 `npm run build:tech-docs` 会：
 
 1. 读取 `tech-docs/VERSION` 并同步到根 `.codebuddy-plugin/plugin.json`、市场条目与 OpenCode `package.json`。
-2. 将根 `skills/` 下全部技能（当前 6 个）的正文、frontmatter 与辅助文件内联进 OpenCode 源码，保留 `autoinvoke` 标记，并用 esbuild 打包到 `.opencode/dist/index.js`（`@opencode/plugin` 外部化）。
+2. 将根 `skills/` 下全部技能（当前 4 个）的正文、frontmatter 与辅助文件内联进 OpenCode 源码，保留 `autoinvoke` 标记，并用 esbuild 打包到 `.opencode/dist/index.js`（`@opencode/plugin` 外部化）。
 
-修改 `skills/docs-*`、插件源码或版本后重新运行构建并提交生成产物；`npm run check:tech-docs` 检查漂移。
+修改 `skills/`、插件源码或版本后重新运行构建并提交生成产物；`npm run check:tech-docs` 检查漂移。
 
 ## Typst 环境
 
