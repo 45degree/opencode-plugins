@@ -2,13 +2,31 @@
   "name": "45degree-skills",
   "version": "0.1.0",
   "private": true,
-  "description": "45degree skills repository and tech-docs plugin build tooling.",
+  "type": "module",
+  "description": "45degree skills repository and unified OpenCode plugin.",
+  "main": "./dist/index.js",
+  "exports": {
+    ".": "./dist/index.js"
+  },
+  "files": [
+    "dist"
+  ],
   "scripts": {
-    "build:tech-docs": "node scripts/build-tech-docs.mjs",
-    "check:tech-docs": "node scripts/build-tech-docs.mjs --check",
-    "test": "node --test tests/*.test.mjs && node scripts/build-tech-docs.mjs --check"
+    "build:plugin": "node scripts/build-plugin.mjs",
+    "check:plugin": "node scripts/build-plugin.mjs --check",
+    "test:plugin": "node --import tsx/esm --test test/*.test.ts test/*/*.test.ts",
+    "test": "node --test test/*.test.mjs && npm run test:plugin && node scripts/build-plugin.mjs --check"
+  },
+  "dependencies": {
+    "@opencode/plugin": "2.6.3",
+    "fast-fuzzy": "1.12.0",
+    "nunjucks": "^3.2.4"
   },
   "devDependencies": {
-    "esbuild": "0.28.2"
+    "@types/node": "^22.19.0",
+    "@types/nunjucks": "^3.2.6",
+    "esbuild": "0.28.2",
+    "tsx": "^4.22.0",
+    "typescript": "^5.9.0"
   }
 }

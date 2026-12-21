@@ -26,7 +26,7 @@
   Claude Code hooks。
 - 新增 Markdown + Mermaid 源流程，以及使用自维护薄模板和固定包版本的 Typst
   源流程。
-- 新增 CodeBuddy 与 OpenCode 插件打包，以及构建/检查脚本。
+- 新增 OpenCode 插件打包，以及构建/检查脚本。
 
 本仓库未复制任何上游源码文本、脚本、模板或文档文件。新增 skills、参考文档、
 模板与打包代码按 `LICENSE` 中的 MIT License 授权。

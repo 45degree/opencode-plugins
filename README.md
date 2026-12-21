@@ -1,9 +1,9 @@
-# 45degree skills（`tech-docs` 插件）
+# 45degree skills
 
-面向开发者的 skills 集合：技术文档与 C++ 工程。仓库根 `skills/` 下的全部 skill 同时进入 CodeBuddy 与 OpenCode 插件：
+面向开发者的 skills 集合与统一 OpenCode V2 插件。仓库根 `skills/` 下的全部 skill 会内联进 OpenCode 插件：
 
-- 技术文档：`docs-research`、`docs-write`、`docs-review`（下表）。
-- C++ 工程：`code-construction`（沿用其 `SKILL.md`）。
+- 技术文档：`docs-research`、`docs-write`、`docs-review`。
+- C++ 工程：`code-construction`。
 
 三个技术文档 skill 的概要：
 
@@ -18,59 +18,125 @@
 - **Markdown**：只交付 `.md` 源码，图表只用 Mermaid 代码块，不导出 PDF/HTML。
 - **Typst**：交付 `.typ` 源码并编译 PDF；使用自维护薄模板与固定版本包 Lilaq 0.6.0、Fletcher 0.6.0、algorithmic 1.0.7、codly 2.0.0；需要 Typst 0.15.1 与 Noto CJK 字体。
 
-## 安装
-
-### CodeBuddy
-
-```text
-/plugin marketplace add 45degree/skills
-/plugin install tech-docs@45degree-skills
-/reload-plugins
-```
-
-安装后可用 `/tech-docs:docs-research`、`/tech-docs:docs-write`、`/tech-docs:docs-review`，模型也可以按描述自动触发。CodeBuddy 根插件会扫描仓库根 `skills/`，因此仓库现有的工程 skill（`code-construction`）也随同一插件提供，可按 `/tech-docs:<skill-name>` 调用。CodeBuddy 更新按版本缓存，发版时需递增根 `package.json` 的 `version`。
-
-### OpenCode
+## OpenCode 插件
 
 ```sh
-opencode plugin add 'github:45degree/skills#main::path:.opencode'
+opencode plugin add 'github:45degree/skills#main'
 ```
 
-需要固定版本时把 `main` 换成 tag 或完整 commit SHA。插件 ID 为 `45degree.tech-docs`，内联仓库根 `skills/` 下全部技能（当前 4 个：`docs-research`、`docs-write`、`docs-review`、`code-construction`），并注册同名命令 `tech-docs:<skill-id>`。
+需要固定版本时把 `main` 换成 tag 或完整 commit SHA。插件 ID 为 `45degree.opencode-plugins`，内联仓库根 `skills/` 下全部技能，并注册命令 `tech-docs:<skill-id>`。
 
-`.opencode` 包只包含 `package.json` 与打包后的 `dist/index.js`；技能内容在构建时内联。插件启动时会把 `references/`、`templates/` 等辅助文件物化到 `$XDG_CACHE_HOME/opencode/tech-docs-skills/<hash>/<skill-id>/`（默认 `~/.cache/opencode/...`）。如果 OpenCode 配置了 `external_directory` 为 `ask`/`deny`，需要放行该缓存目录。
+### 统一配置
+
+插件读取 `~/.config/opencode/agent-plugins.json`（遵循 `OPENCODE_CONFIG_DIR` 与 `XDG_CONFIG_HOME`）。文件缺失时全部模块按默认值启用；文件修改后自动热重载，非法 JSON 或字段保留上次有效配置并告警。
+
+```json
+{
+  "claude-mcp": {
+    "enable": true,
+    "readProject": true,
+    "globalDirectories": ["~/.config/mcp"]
+  },
+  "skill-override": { "enable": true },
+  "newapi-provider": {
+    "enable": true,
+    "cache": true,
+    "providers": [
+      {
+        "base_url": "https://cf.api.fan",
+        "groups": [{ "id": "packycode-claude", "name": "PackyCode Claude" }]
+      }
+    ]
+  },
+  "system-prompt-templates": { "enable": true },
+  "skills": {
+    "enable": true,
+    "inject": {
+      "docs-research": true,
+      "docs-write": true,
+      "docs-review": false,
+      "code-construction": true
+    }
+  },
+  "opencode-local": { "enable": true }
+}
+```
+
+- 每个模块的 `enable` 默认 `true`；设为 `false` 时不加载该模块。
+- `claude-mcp` 读取 Claude 格式的 MCP 配置；`skill-override` 继续读取全局与项目 `.opencode/skill-override.json`；`system-prompt-templates` 保留模板渲染 hook。
+- `newapi-provider` 的 `providers` 与 `cache` 含义见原插件说明；缺少 `providers` 时跳过该模块并告警，不影响其他模块。
+- `skills.inject` 按 skill ID 控制是否注入，省略的 skill 默认注入；未注入的 skill 不注册，对应 `tech-docs:<skill-id>` 命令也不注册。
+- `opencode-local` 读取本地覆盖文件，字段见下一节。
+
+### opencode-local
+
+#### 文件发现
+
+- `opencode.local.json`：先读全局配置目录下的文件，再从项目根/home 到当前工作目录逐级读取每级的 `opencode.local.json` 与 `.opencode/opencode.local.json`。对象深合并，后加载覆盖先加载。
+- `AGENTS.local.md`：读取全局配置目录与当前工作目录到项目根/home 各层的同名文件，按 `AGENTS.md` 的全局在前、工作目录在后的顺序，以 `Instructions from: <path>` 块追加到 `core/instructions` system part 中；找不到该 part 时追加新的 text part。文件按 mtime 缓存，编辑后下一次请求生效。
+- 本地配置文件变化后自动重新注册 transform 并刷新对应域；非法内容保留上次有效状态并告警。
+
+#### 支持字段
+
+| 字段 | 写法 |
+| --- | --- |
+| `providers` | 与 `opencode.json` 的 `providers` 相同；支持 `aisdk:@ai-sdk/...` 与原生 `@opencode/ai/providers/...` 包名，`models` 下可定义模型 |
+| `models` | 顶层覆盖已有模型，键为 `providerID/modelID`，值支持 `name`、`limit`、`cost`、`capabilities`、`variants`、`settings`、`headers`、`body`、`disabled` 等 |
+| `agents` | 支持 `model`、`system`/`prompt`、`description`、`mode`、`hidden`、`color`、`steps`/`maxSteps`、`request`、`permissions`/`permission`、`tools`、`disabled`/`disable` 等 |
+| `mcp.servers` | 与 `opencode.json` 的 `mcp.servers` 相同，支持 `local` 与 `remote` |
+| `commands` | 支持 `template`、`description`、`agent`、`model`、`subagent`/`subtask`；模板支持 `$ARGUMENTS`、位置参数、无占位符追加与 `` !`命令` `` 块 |
+| `skills` | 额外 skill 来源，支持本地目录与 HTTP catalog；写法为数组或 `{ "paths": [], "urls": [] }` |
+| `references` | 名称到路径字符串、`{ path }` 或 `{ repository, branch }` 的映射 |
+| `websearch` | `false` 关闭；`{ "provider": "<id>" }` 指定 provider；`{ "provider": "random" }` 从可用 provider 中随机选择 |
+
+`opencode.local.json` 的字段在 `opencode.json` 生效之后由插件应用，适合放个人覆盖配置。`skills` 中 HTTP catalog 的文件物化到 `$XDG_CACHE_HOME/opencode/opencode-local-skills/<hash>/<skill-id>/`。
+
+### 技能物化与权限
+
+仓库根 `package.json` 声明插件入口 `dist/index.js`，`files` 只包含 `dist/`；技能内容在构建时内联。插件启动时会把 `references/`、`templates/` 等辅助文件物化到 `$XDG_CACHE_HOME/opencode/tech-docs-skills/<hash>/<skill-id>/`（默认 `~/.cache/opencode/...`）。如果 OpenCode 配置了 `external_directory` 为 `ask`/`deny`，需要放行该缓存目录。
 
 ## 目录结构
 
 ```text
 skills/                                         # 根 skills/：全部手写源（中文）
   docs-research|docs-write|docs-review/         # 技术文档三个 skill
-  code-construction/                           # 仓库现有工程 skill
-.codebuddy-plugin/marketplace.json              # CodeBuddy Git 市场清单（source: "./"）
-.codebuddy-plugin/plugin.json                   # CodeBuddy 根插件清单（扫描根 skills/）
-.opencode/package.json                          # OpenCode 插件包（exports -> dist/index.js）
-.opencode/src/                                  # OpenCode 插件 TypeScript 源码
-.opencode/dist/index.js                         # esbuild 单文件产物（提交到 git）
-scripts/build-tech-docs.mjs                     # 构建与 --check
+  code-construction/                           # C++ 工程 skill
+package.json                                    # 统一 OpenCode 插件包（exports -> dist/index.js）
+src/
+  index.ts                                      # 插件入口
+  config.ts                                     # agent-plugins.json 解析与校验
+  manager.ts                                    # 模块启停与热重载
+  shared/                                       # 路径、轮询、frontmatter 工具
+  modules/
+    claude-mcp.ts
+    skill-override/
+    newapi-provider/
+    system-prompt-templates/
+    skills.ts                                   # 内联 skills 注册与命令
+    opencode-local/                             # 本地配置与 AGENTS.local.md 支持
+test/                                           # 插件与构建脚本测试
+dist/index.js                                   # esbuild 单文件产物（提交到 git）
+dist/THIRD-PARTY-LICENSES                       # 内联依赖许可证
+scripts/build-plugin.mjs                        # 构建与 --check
 ```
 
-CodeBuddy 使用根插件，直接读取仓库根 `skills/`；OpenCode 插件也内联根 `skills/` 下全部技能；两边都不再需要插件副本目录。`.agents/skills/` 与 `skills-lock.json` 不参与打包。
+`.agents/skills/` 与 `skills-lock.json` 不参与打包。
 
 ## 开发
 
 ```sh
 npm install
-npm run build:tech-docs
-npm run check:tech-docs
+npm run build:plugin
+npm run check:plugin
 npm test
 ```
 
-`npm run build:tech-docs` 会：
+`npm run build:plugin` 会：
 
-1. 读取根 `package.json` 的 `version` 并同步到根 `.codebuddy-plugin/plugin.json`、市场条目与 OpenCode `package.json`。
-2. 将根 `skills/` 下全部技能（当前 4 个）的正文、frontmatter 与辅助文件内联进 OpenCode 源码，保留 `autoinvoke` 标记，并用 esbuild 打包到 `.opencode/dist/index.js`（`@opencode/plugin` 外部化）。
+1. 将根 `skills/` 下全部技能的正文、frontmatter 与辅助文件内联进插件源码。
+2. 用 esbuild 打包 `src/` 下全部模块到 `dist/index.js`（`@opencode/plugin` 外部化，`nunjucks`、`fast-fuzzy` 等依赖内联），并生成 `dist/THIRD-PARTY-LICENSES`。
 
-修改 `skills/`、插件源码或版本后重新运行构建并提交生成产物；`npm run check:tech-docs` 检查漂移。
+修改 `skills/`、插件源码或版本后重新运行构建并提交生成产物；`npm run check:plugin` 检查漂移。
 
 ## Typst 环境
 
@@ -87,4 +153,4 @@ TYPST_FONT_PATHS=/path/to/noto-cjk typst compile report.typ report.pdf
 
 本仓库新增内容采用 MIT 许可证（见 `LICENSE`）。上游灵感来源与改动说明见 `NOTICE.md`。
 
-本 v1 不移植 Claude Code hooks，也不提供 Markdown 导出 PDF/HTML 或学术论文/期刊评审流程。
+本仓库不提供 Markdown 导出 PDF/HTML 或学术论文/期刊评审流程。

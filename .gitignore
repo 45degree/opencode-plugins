@@ -1,5 +1,4 @@
 .agents/skills
-.codebuddy/skills
 /.scratch/
 
 .DS_Store
@@ -9,8 +8,8 @@ __pycache__/
 *.pyc
 dist/
 node_modules
-!.opencode/dist/
-!.opencode/dist/**
+!dist/
+!dist/**
 build/
 *.egg-info/
 
