@@ -1,6 +1,6 @@
 # Typst 写作与编译指南
 
-本指南对应 `tech-docs` 写作流程的 Typst 源分支，基于 Typst 0.15.1 与仓库薄模板 [tech-doc.typ](../templates/typst/tech-doc.typ) 的实际编译验证。可编译样例见 [example.typ](../templates/typst/example.typ)。
+本指南对应 `tech-docs` 写作流程的 Typst 源分支，基于 Typst 0.15.1 与仓库薄模板 [tech-doc.typ](../templates/typst/tech-doc.typ)、样式模块 [diagram-style.typ](../templates/typst/diagram-style.typ) 的实际编译验证。可编译样例见 [example.typ](../templates/typst/example.typ)。
 
 图表必要性、默认出图、图型选择、数据图与可访问性规则见 [diagrams.md](diagrams.md)；本指南给可编译配方、固定版本与常见坑。
 
@@ -34,6 +34,7 @@ typst fonts --font-path /path/to/fonts | grep -i "Noto.*CJK"
 
 ```bash
 cp /path/to/skills/tech-docs/templates/typst/tech-doc.typ ./tech-doc.typ
+cp /path/to/skills/tech-docs/templates/typst/diagram-style.typ ./diagram-style.typ
 ```
 
 最小文档骨架：
@@ -64,6 +65,7 @@ cp /path/to/skills/tech-docs/templates/typst/tech-doc.typ ./tech-doc.typ
 - 标题编号 `1.1`、三级标题样式、段间距。
 - `callout` 摘要块、`hcell` 表头单元格、`toc()` 目录。
 - 表格 `figure` 的题注自动置于表格上方；代码块自动交给 codly 处理。
+- `diagram-style.typ` 提供统一配色、卡片节点与图表封装，按需导入。
 
 编译命令（在 `.typ` 所在目录）：
 
@@ -106,24 +108,41 @@ TYPST_FONT_PATHS=/tmp/opencode/fonts typst compile example.typ /tmp/opencode/tec
 @tab-results 给出三项指标；图为表数据配图时注明同源。
 ```
 
+### 图表样式（diagram-style.typ）
+
+复制 `diagram-style.typ` 与模板同目录，按需导入：
+
+```typst
+#import "diagram-style.typ": *
+```
+
+它提供统一视觉约定：`palette`（语义色）、`series`（系列色）、`dnode` / `dedge` / `flow`（Fletcher 卡片节点与流程图）、`chart`（Lilaq 白底、无边框、浅网格、无衬线标签与左上角图例）。同一文档的流程图与数据图共用 `palette.blue` / `palette.teal` / `palette.amber` / `palette.slate`，颜色跨图同义；需要自定义时从 `palette` 取色，不要每张图另起一套颜色。
+
 ### Lilaq 0.6.0：柱状图
 
-x 轴必须用数值坐标，中文候选名放在手工 `ticks` 中。直接把字符串数组传给 `lq.bar` 会报 `cannot subtract string from string`。
+用 `chart(...)` 包装 `lq.bar`；x 轴用数值坐标，中文候选名写进手工 `ticks`。柱宽约 40–50%，在柱顶放少量直接数值标签。
 
 ```typst
 #import "@preview/lilaq:0.6.0" as lq
 
 #figure(
-  lq.diagram(
-    width: 15.5cm,
+  chart(
     height: 5.4cm,
     xaxis: (ticks: ((1, [HNSW]), (2, [IVF-PQ]), (3, [Flat]))),
-    yaxis: (label: [Recall\@10 / %]),
+    yaxis: (
+      label: [Recall\@10 / %],
+      ticks: ((0, [0]), (25, [25]), (50, [50]), (75, [75]), (100, [100])),
+    ),
     lq.bar(
       (1, 2, 3),
       (94, 88, 99),
-      fill: (rgb("#1d4ed8"), rgb("#f59e0b"), rgb("#9ca3af")),
+      width: 42%,
+      fill: (palette.blue, palette.teal, palette.amber),
+      stroke: none,
     ),
+    lq.place(1, 94, align: bottom + center, pad(0.2em)[*94*]),
+    lq.place(2, 88, align: bottom + center, pad(0.2em)[*88*]),
+    lq.place(3, 99, align: bottom + center, pad(0.2em)[*99*]),
   ),
   caption: [Recall\@10 对比（示例数据）],
   alt: "柱状图：HNSW 94%，IVF-PQ 88%，Flat 99%。",
@@ -134,19 +153,24 @@ x 轴必须用数值坐标，中文候选名放在手工 `ticks` 中。直接把
 
 ### Lilaq 0.6.0：折线图
 
-趋势/权衡数据画折线图时，x 轴用数值，颜色、标记与图例同时编码。只能用证据台账中的实测或引用数据；没有数据就给表或验证计划。
+趋势与权衡数据画折线图时，x 轴用数值，颜色、标记与图例同时编码；手动指定少量 y 轴刻度，避免自动刻度拥挤。只能用证据台账中的实测或引用数据；没有数据就给表或验证计划。
 
 ```typst
 #import "@preview/lilaq:0.6.0" as lq
 
 #figure(
-  lq.diagram(
-    width: 15.5cm,
-    height: 6cm,
-    xaxis: (label: [候选数 k], ticks: ((10, [10]), (20, [20]), (50, [50]), (100, [100]))),
-    yaxis: (label: [Recall\@k / %]),
-    lq.plot((10, 20, 50, 100), (72, 84, 93, 96), stroke: rgb("#1d4ed8"), mark: "o", label: [HNSW]),
-    lq.plot((10, 20, 50, 100), (68, 80, 90, 95), stroke: rgb("#f59e0b"), mark: "s", label: [IVF-PQ]),
+  chart(
+    height: 5.8cm,
+    xaxis: (
+      label: [候选数 k],
+      ticks: ((10, [10]), (20, [20]), (50, [50]), (100, [100])),
+    ),
+    yaxis: (
+      label: [Recall\@k / %],
+      ticks: ((70, [70]), (80, [80]), (90, [90]), (100, [100])),
+    ),
+    lq.plot((10, 20, 50, 100), (72, 84, 93, 96), stroke: palette.blue, mark: "o", label: [HNSW]),
+    lq.plot((10, 20, 50, 100), (68, 80, 90, 95), stroke: palette.teal, mark: "s", label: [IVF-PQ]),
   ),
   caption: [Recall\@k 随候选数变化（示例数据；环境：单机 16 vCPU / 64 GB）],
   alt: "折线图：HNSW 与 IVF-PQ 的 Recall@k 都随候选数增加而上升，HNSW 略高。",
@@ -157,26 +181,25 @@ x 轴必须用数值坐标，中文候选名放在手工 `ticks` 中。直接把
 
 ### Fletcher 0.6.0：流程 / 架构图
 
-```typst
-#import "@preview/fletcher:0.6.0" as fletcher: diagram, node, edge
+`flow(...)` 统一间距、边线、箭头与圆角；`dnode(...)` 用 `tone` 选择语义色，可写标题与副标题。先规划主路径，再补分支；单图优先 5–9 个主要节点。
 
+```typst
 #figure(
-  diagram(
-    node-stroke: 0.8pt + rgb("#93c5fd"),
-    node-fill: rgb("#eff6ff"),
-    spacing: 2.4em,
-    node((0, 0), [查询向量], corner-radius: 4pt),
-    edge("-|>"),
-    node((1, 0), [候选生成], corner-radius: 4pt),
-    edge("-|>"),
-    node((2, 0), [重排模型], corner-radius: 4pt),
-    edge("-|>"),
-    node((3, 0), [Top-k 结果], corner-radius: 4pt),
+  flow(
+    dnode((0, 0), [], tone: "slate", title: "查询向量", subtitle: "768 维 · 归一化"),
+    dedge("-|>"),
+    dnode((1, 0), [], tone: "blue", title: "候选生成", subtitle: "HNSW / IVF-PQ"),
+    dedge("-|>"),
+    dnode((2, 0), [], tone: "teal", title: "重排模型", subtitle: "Cross-Encoder"),
+    dedge("-|>"),
+    dnode((3, 0), [], tone: "amber", title: "Top-k 结果", subtitle: "返回调用方"),
   ),
   caption: [检索流程（Fletcher 原生矢量图）],
   alt: "流程图：查询向量依次经过候选生成、重排模型，输出 Top-k 结果。",
 ) <fig-flow>
 ```
+
+`tone` 可用 `blue`、`teal`、`amber`、`slate`；同色同义跨图一致。需要自定义节点时继续用 `dnode`，位置坐标与分组布局按 Fletcher 语法；不要为每张图重复设置颜色、圆角与字号。
 
 `Fletcher` 依赖 CeTZ 0.5.3，后者为 LGPL-3.0-or-later；该传递依赖已接受，无需额外配置。
 
@@ -240,7 +263,7 @@ def recall_at_k(hits, truth):
 | 中文缺字、方框或回退字体 | 未提供 Noto CJK 字体路径 | 设置 `TYPST_FONT_PATHS` 或用 `--font-path` |
 | 首次编译下载包 TLS EOF / 超时 | packages.typst.org 网络问题 | 重试编译；预热 `~/.cache/typst/packages/preview` |
 | `file not found` 指向 `@preview/...` | 包未下载或缓存不完整 | 检查网络、版本号写全，重试 |
-| 找不到 `tech-doc.typ` | 模板未复制到文档目录 | 复制模板并用相对路径 `#import "tech-doc.typ": *` |
+| 找不到 `tech-doc.typ` 或 `diagram-style.typ` | 模板或样式模块未复制到文档目录 | 复制两个文件到文档目录；只用模板时移除 `diagram-style.typ` 的导入 |
 | 表格题注在下方 | 未把表格包进 `figure` 或未套用模板 | 用 `#figure(table(...), caption: [...])` 并套 `tech-doc` |
 
 ## 5. 交付与未编译报告

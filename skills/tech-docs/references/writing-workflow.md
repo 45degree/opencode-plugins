@@ -51,9 +51,9 @@
 
 ### Typst 源
 
-- 交付 `.typ` 与编译后的同名 `.pdf`（如 `main.typ` → `main.pdf`）。复制 [tech-doc.typ](../templates/typst/tech-doc.typ) 到项目目录，用 `#import "tech-doc.typ": *` 与 `#show: tech-doc.with(...)` 套版式；模板导入 codly 2.0.0，提供中文标题、编号、表题、图题、表头与 callout 样式。
+- 交付 `.typ` 与编译后的同名 `.pdf`（如 `main.typ` → `main.pdf`）。复制 [tech-doc.typ](../templates/typst/tech-doc.typ) 与 [diagram-style.typ](../templates/typst/diagram-style.typ) 到项目目录，用 `#import "tech-doc.typ": *`、`#import "diagram-style.typ": *` 与 `#show: tech-doc.with(...)` 套版式；模板导入 codly 2.0.0，提供中文标题、编号、表题、图题、表头与 callout 样式，样式模块提供统一配色与图表封装。
 - 固定包版本，`#import` 写全版本：Lilaq `@preview/lilaq:0.6.0` 数据图；Fletcher `@preview/fletcher:0.6.0` 流程、架构与状态图（传递依赖 CeTZ 0.5.3，LGPL-3.0-or-later，已接受）；algorithmic `@preview/algorithmic:1.0.7` 伪代码；codly `@preview/codly:2.0.0` 代码块。
-- 默认出图：结构、机制与流程用 Fletcher；有可靠数据的定量对比用 Lilaq（1–2 张主结果图，质量与效率可拆图）；伪代码用 algorithmic；像素/网格/几何示意可用 Typst `canvas`，坐标与格子含义写入图示契约。每张图放进 `figure`，配 `caption`、`label` 与字符串 `alt`，正文用 `@label` 引用；表格同样放进 `figure`，表题置于表上方。
+- 默认出图：结构、机制与流程用 `diagram-style.typ` 的 `flow` / `dnode` / `dedge`（Fletcher）；有可靠数据的定量对比用 `chart` 包装 Lilaq（1–2 张主结果图，质量与效率可拆图）；伪代码用 algorithmic；像素/网格/几何示意可用 Typst `canvas`，坐标与格子含义写入图示契约。每张图放进 `figure`，配 `caption`、`label` 与字符串 `alt`，正文用 `@label` 引用；表格同样放进 `figure`，表题置于表上方。
 - 字体用 Noto Serif CJK SC（正文）与 Noto Sans CJK SC（标题），通过 `TYPST_FONT_PATHS` 或 `--font-path` 传入。编译：`TYPST_FONT_PATHS=/path/to/fonts typst compile main.typ main.pdf`；退出码 0 且无警告才算通过，并查看页数与关键页面。缺 CLI、字体或包时写明“未编译”、原因与复现命令。
 - 完整配方、常见坑与可编译示例见 [typst-guide.md](typst-guide.md) 和 [example.typ](../templates/typst/example.typ)。不提供 HTML 导出，不使用 LaTeX、tectonic 或 APA。
 
@@ -61,4 +61,4 @@
 
 - 模板：[selection-template.md](selection-template.md)、[evaluation-template.md](evaluation-template.md)、[adr-rfc-template.md](adr-rfc-template.md)
 - 规则与清单：[terminology-ledger.md](terminology-ledger.md)、[diagrams.md](diagrams.md)、[writing-checklist.md](writing-checklist.md)
-- Typst：[typst-guide.md](typst-guide.md)、[tech-doc.typ](../templates/typst/tech-doc.typ)、[example.typ](../templates/typst/example.typ)
+- Typst：[typst-guide.md](typst-guide.md)、[tech-doc.typ](../templates/typst/tech-doc.typ)、[diagram-style.typ](../templates/typst/diagram-style.typ)、[example.typ](../templates/typst/example.typ)

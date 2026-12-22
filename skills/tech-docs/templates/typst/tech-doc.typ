@@ -6,6 +6,7 @@
 //   #show: tech-doc.with(title: "Title", subtitle: "Status and date", header: "Short header")
 //
 // Wrap diagrams and tables in `figure` and provide caption, label, and alt text.
+// Optional diagram helpers live in `diagram-style.typ`.
 
 #import "@preview/codly:2.0.0" as codly
 
@@ -59,8 +60,10 @@
     fill: ink,
   )
   show heading: set block(above: 1.4em, below: 0.65em)
-  set figure(gap: 0.9em)
-  show figure.caption: set text(size: 9pt, fill: muted)
+  set table(stroke: 0.4pt + rule-color)
+  set figure(gap: 0.85em)
+  show figure: set block(above: 1.1em, below: 1.1em)
+  show figure.caption: set text(font: ("Noto Sans CJK SC", "Noto Sans"), size: 8.5pt, fill: muted)
   show figure.where(kind: table): set figure.caption(position: top)
   show raw.where(block: true): codly.new
   align(center)[

@@ -28,7 +28,7 @@ Typst 分支需要 Typst 0.15.1 与 Noto Serif/Sans CJK SC 字体：
 TYPST_FONT_PATHS=/path/to/noto-cjk typst compile report.typ report.pdf
 ```
 
-模板见 [tech-doc.typ](skills/tech-docs/templates/typst/tech-doc.typ)，包与字体细节见 [typst-guide.md](skills/tech-docs/references/typst-guide.md)。
+模板见 [tech-doc.typ](skills/tech-docs/templates/typst/tech-doc.typ) 与 [diagram-style.typ](skills/tech-docs/templates/typst/diagram-style.typ)，包与字体细节见 [typst-guide.md](skills/tech-docs/references/typst-guide.md)。
 
 ## 插件配置
 

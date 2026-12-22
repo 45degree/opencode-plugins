@@ -87,6 +87,15 @@
 
 ## 6. 绘制约束
 
+### 视觉风格
+
+- **统一视觉系统**：一份文档只用一套配色与字号。`diagram-style.typ` 定义 `palette.blue`（主路径与主候选）、`palette.teal`（关键处理与对照）、`palette.amber`（输出与注意）、`palette.slate`（中性输入与基线）；浅色填充配同色系描边，深色只用于标题或强调。
+- **层级清楚**：图内文字用无衬线字体，标题 9.5pt 加粗，说明 8pt，图注 8.5pt 弱化；同图字号不超过 3 档。节点圆角 6pt、内边距 8pt，边线 1.1pt，箭头大小统一。
+- **留白与对齐**：主流程只用一个方向（从左到右或从上到下），节点间距 2–2.5em，同层节点对齐；单图优先 5–9 个主要节点，放不下就拆图或把细节放到下一张。
+- **数据图**：白底、无外框、浅色水平网格、隐藏上/右轴线；柱宽约 40–50%，去掉阴影、3D 与渐变；只给关键数值加直接标签；图例放左上或图外，不遮挡数据；手动指定少量刻度，避免刻度过密。
+- **克制装饰**：不使用图标堆叠、彩虹色、发光或装饰性渐变；用留白、对齐和有限强调色建立质感。颜色同时配合形状、线型或直接标签，保证灰度与色盲可读。
+- **复用封装**：Typst 图默认用 [diagram-style.typ](../templates/typst/diagram-style.typ) 的 `flow`、`dnode`、`dedge` 与 `chart`；Markdown 图用 `classDef` 与 `linkStyle` 固定配色，不在每张图重复定义一套样式。配方见 [typst-guide.md](typst-guide.md)。
+
 ### 通用
 
 - **一图一个主结论。** 信息过多就拆图，或把原始数据放附录。
@@ -103,13 +112,28 @@
 - 坐标轴写指标名和单位；对比多方案使用同一单位、同一范围和同一尺度；使用截断轴、对数轴或归一化时在图题说明。
 - 误差条、置信区间、样本量不是可选项：图注注明误差类型（SD、SEM 或 CI）与样本量 n；没有统计检验就不画显著性星号，有则说明检验方法与阈值。
 - 缺失数据标“缺失 / 未测”，不画成 0，也不补造曲线点；小样本尽量展示个体点。
-- 数据图优先二维柱状图、折线图；柱状图与面积图通常从零基线起，去掉 3D、阴影与装饰性渐变，扇区过多时改用条形图或表。跨图统一配色、字号、图例位置和图尺寸。
+- 数据图优先二维柱状图、折线图；柱状图与面积图通常从零基线起，去掉 3D、阴影与装饰性渐变，扇区过多时改用条形图或表。跨图统一配色、字号、图例位置和图尺寸；Typst 默认用 `chart(...)` 包装，柱宽、直接数值标签、手动刻度与图例位置按视觉风格执行。
 - 无可靠数据时只给表、说明缺口与验证计划，不画“预测趋势”或“看起来合理”的曲线。
 
 ### Markdown 源（Mermaid）
 
 - 图表只用 Mermaid 代码块；图题放图下并写说明，正文用“图 1”引用。
 - 节点 ID 用字母、数字、下划线；含中文、括号、冒号、斜杠的标签按 Mermaid 语法引用或写进标签文本。
+- 用 `classDef` 固定语义样式，`linkStyle default` 统一连线；只给主路径或关键节点加第二强调色。示例：
+
+```mermaid
+flowchart LR
+  A[查询向量] --> B[候选生成] --> C[重排模型] --> D[Top-k 结果]
+  classDef base fill:#f8fafc,stroke:#cbd5e1,color:#0f172a
+  classDef primary fill:#eff6ff,stroke:#2563eb,color:#0f172a,stroke-width:1.5px
+  classDef accent fill:#f0fdfa,stroke:#0f766e,color:#0f172a,stroke-width:1.5px
+  class A base
+  class B primary
+  class C accent
+  class D base
+  linkStyle default stroke:#64748b,stroke-width:1.2px
+```
+
 - 复用[写作检查清单](writing-checklist.md)的语法风险检查；节点、边、方向、标签逐个与正文核对，不运行 `mmdc`，不声称已渲染验证。
 - 数值图在 Markdown 中仍以 Markdown 表格为准；Mermaid 不承担精确曲线、误差条或显著性的表达。用户需要多张数据图时，建议选用 Typst。
 
@@ -117,7 +141,7 @@
 
 - 结构/机制/流程默认用 Fletcher 0.6.0；数据图默认用 Lilaq 0.6.0；伪代码用 algorithmic 1.0.7，排版异常时退回普通代码块；像素/网格/几何示意可用 `canvas` 与 `draw` 图元，坐标与格子含义写入图示契约。
 - 所有图放进 `figure`，提供 `caption`、`label` 与字符串 `alt`；正文用 `@label` 引用。编译后查看实际页面，检查图是否溢出、断页、标签缺失、重叠或被裁切。
-- 可编译配方、固定版本与常见坑见 [typst-guide.md](typst-guide.md)；示例见 [example.typ](../templates/typst/example.typ)。
+- 默认用 `diagram-style.typ`：`flow` / `dnode` / `dedge` 画结构图，`chart` 包装 Lilaq 数据图；同一文档复用 `palette` 与字号，不逐图重设样式。可编译配方、固定版本与常见坑见 [typst-guide.md](typst-guide.md)；示例见 [example.typ](../templates/typst/example.typ)。
 
 ## 7. 读图型图注与 alt
 
@@ -146,6 +170,7 @@
 
 - [ ] Typst 已 `typst compile` 通过并查看关键页面，必要时用 `pdftoppm` 抽查；无裁切、重叠、溢出、断页或缺字。
 - [ ] 字号、图例、颜色、线型与对比度可读；颜色、形状、线型有冗余编码，超过 3 种有图例；色盲友好、灰度可辨。
+- [ ] 配色、字号、圆角、边线与留白全篇一致；没有默认模板感的粗边框、过宽柱形或拥挤刻度；图例不遮挡数据。
 - [ ] Markdown Mermaid 已人工核对语法、节点、边、标签；交付注明未运行渲染工具。
 
 **语义检查**（图是否说对）：
