@@ -48,7 +48,7 @@ cp /path/to/skills/tech-docs/templates/typst/tech-doc.typ ./tech-doc.typ
 )
 
 #callout[
-  *决策摘要。* 一句话推荐与主要依据。
+  *决策摘要。* 简短推荐与主要依据。
 ]
 
 #toc(depth: 2)
