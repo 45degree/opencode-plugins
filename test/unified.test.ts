@@ -146,19 +146,15 @@ async function disableAllExcept(configDir: string, enabled: Record<string, unkno
 test("dist exposes the unified plugin and honors skills.inject", async () => {
   const { configDir, project } = await makeEnv()
   await disableAllExcept(configDir, {
-    skills: { enable: true, inject: { "docs-review": false } },
+    skills: { enable: true, inject: { "code-construction": false } },
   })
   const harness = makeContext(project)
   assert.equal(plugin.id, "45degree.opencode-plugins")
   assert.equal(typeof plugin.setup, "function")
   const cleanup = await plugin.setup(harness.ctx as any)
   try {
-    assert.deepEqual([...harness.skills.keys()].sort(), ["code-construction", "docs-research", "docs-write"])
-    assert.deepEqual([...harness.commands.keys()].sort(), [
-      "tech-docs:code-construction",
-      "tech-docs:docs-research",
-      "tech-docs:docs-write",
-    ])
+    assert.deepEqual([...harness.skills.keys()].sort(), ["tech-docs"])
+    assert.deepEqual([...harness.commands.keys()].sort(), ["tech-docs:tech-docs"])
   } finally {
     await cleanup?.()
   }
@@ -240,7 +236,7 @@ test("hot-reloads agent-plugins.json when enable switches change", async () => {
         "skill-override": { enable: false },
         "newapi-provider": { enable: false },
         "system-prompt-templates": { enable: false },
-        skills: { enable: true, inject: { "docs-write": false } },
+        skills: { enable: true, inject: { "code-construction": false } },
         "opencode-local": { enable: false },
       }),
     )
@@ -248,8 +244,8 @@ test("hot-reloads agent-plugins.json when enable switches change", async () => {
     while (harness.skills.size === 0 && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 100))
     }
-    assert.ok(harness.skills.has("docs-research"))
-    assert.equal(harness.skills.has("docs-write"), false)
+    assert.ok(harness.skills.has("tech-docs"))
+    assert.equal(harness.skills.has("code-construction"), false)
   } finally {
     await cleanup?.()
   }

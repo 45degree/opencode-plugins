@@ -12,14 +12,12 @@ opencode plugin add 'github:45degree/opencode-plugins#main'
 
 ## Skills
 
-| Skill | 模式 | 用途 |
+| Skill | 流程 | 用途 |
 | --- | --- | --- |
-| `docs-research` | `landscape`（默认）、`verify`、`poc` | 候选池、基线、五态证据台账；断言与数据核验；评测协议与小规模 PoC |
-| `docs-write` | `selection`、`evaluation` | 结论先行的技术选型报告、算法分析与评测长文；轻量 ADR/RFC 提供模板 |
-| `docs-review` | `selection`（默认）、`evaluation` | 五层审查、证据四态核验（映射调研五态台账），输出 BLOCKER/MAJOR/MINOR/NIT 报告；确认后修订 |
+| `tech-docs` | research / write / review | 技术文档全流程：调研与五态证据台账、选型报告与算法评测长文写作、五层评审；轻量 ADR/RFC 提供模板与检查清单 |
 | `code-construction` | - | C++ 构造层判断题，含能力卡、术语表与检查清单 |
 
-技术文档 skill 覆盖开发者文档；学术论文与期刊评审不在范围内。动笔前先确认源格式：
+`tech-docs` 写作前先交论证卡、术语/图示约定表、大纲与图表计划；机制解释默认原理优先，图示做视觉与语义双重核对。评审默认只读出报告，确认 findings 后才修订。技术文档 skill 覆盖开发者文档；学术论文与期刊评审不在范围内。动笔前先确认源格式：
 
 - **Markdown**：交付 `.md` 源码，图表用 Mermaid 代码块，不导出 PDF/HTML。
 - **Typst**：交付 `.typ` 源码并编译 PDF；使用仓库薄模板与固定包版本 Lilaq 0.6.0、Fletcher 0.6.0、algorithmic 1.0.7、codly 2.0.0。
@@ -30,7 +28,7 @@ Typst 分支需要 Typst 0.15.1 与 Noto Serif/Sans CJK SC 字体：
 TYPST_FONT_PATHS=/path/to/noto-cjk typst compile report.typ report.pdf
 ```
 
-模板见 [tech-doc.typ](skills/docs-write/templates/typst/tech-doc.typ)，包与字体细节见 [typst-guide.md](skills/docs-write/references/typst-guide.md)。
+模板见 [tech-doc.typ](skills/tech-docs/templates/typst/tech-doc.typ)，包与字体细节见 [typst-guide.md](skills/tech-docs/references/typst-guide.md)。
 
 ## 插件配置
 
@@ -58,9 +56,7 @@ TYPST_FONT_PATHS=/path/to/noto-cjk typst compile report.typ report.pdf
   "skills": {
     "enable": true,
     "inject": {
-      "docs-research": true,
-      "docs-write": true,
-      "docs-review": false,
+      "tech-docs": true,
       "code-construction": true
     }
   },
@@ -110,7 +106,7 @@ TYPST_FONT_PATHS=/path/to/noto-cjk typst compile report.typ report.pdf
 
 ```text
 skills/                                         # 根 skills/：全部手写源（中文）
-  docs-research|docs-write|docs-review/         # 技术文档三个 skill
+  tech-docs/                                    # 技术文档单一 skill：调研、写作、评审
   code-construction/                           # C++ 工程 skill
 package.json                                    # 统一 OpenCode 插件包（exports -> dist/index.js）
 src/

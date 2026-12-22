@@ -4,17 +4,17 @@ import { readFile } from "node:fs/promises"
 import { parseArgs, parseSkillMarkdown } from "../scripts/build-plugin.mjs"
 
 test("parses block and inline frontmatter", () => {
-  const raw = ["---", "name: docs-write", "description: |", "  Write technical docs.", "  先询问源格式。", "---", "", "# Body"].join("\n")
+  const raw = ["---", "name: tech-docs", "description: |", "  Write technical docs.", "  先询问源格式。", "---", "", "# Body"].join("\n")
   const parsed = parseSkillMarkdown(raw)
-  assert.equal(parsed.name, "docs-write")
+  assert.equal(parsed.name, "tech-docs")
   assert.equal(parsed.description, "Write technical docs.\n先询问源格式。")
   assert.equal(parsed.body.trim(), "# Body")
 })
 
 test("parses quoted inline frontmatter", () => {
-  const raw = ["---", 'name: "docs-review"', "description: 'Review technical docs.'", "---", "Body"].join("\n")
+  const raw = ["---", 'name: "code-construction"', "description: 'Review technical docs.'", "---", "Body"].join("\n")
   const parsed = parseSkillMarkdown(raw)
-  assert.equal(parsed.name, "docs-review")
+  assert.equal(parsed.name, "code-construction")
   assert.equal(parsed.description, "Review technical docs.")
   assert.equal(parsed.autoinvoke, true)
 })

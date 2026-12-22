@@ -1,6 +1,6 @@
 # Typst 写作与编译指南
 
-本指南对应 `docs-write` 的 Typst 源分支，基于 Typst 0.15.1 与仓库薄模板 [tech-doc.typ](../templates/typst/tech-doc.typ) 的实际编译验证。可编译样例见 [example.typ](../templates/typst/example.typ)。
+本指南对应 `tech-docs` 写作流程的 Typst 源分支，基于 Typst 0.15.1 与仓库薄模板 [tech-doc.typ](../templates/typst/tech-doc.typ) 的实际编译验证。可编译样例见 [example.typ](../templates/typst/example.typ)。
 
 图表必要性、默认出图、图型选择、数据图与可访问性规则见 [diagrams.md](diagrams.md)；本指南给可编译配方、固定版本与常见坑。
 
@@ -33,7 +33,7 @@ typst fonts --font-path /path/to/fonts | grep -i "Noto.*CJK"
 复制模板到文档目录（与正文同目录）：
 
 ```bash
-cp /path/to/skills/docs-write/templates/typst/tech-doc.typ ./tech-doc.typ
+cp /path/to/skills/tech-docs/templates/typst/tech-doc.typ ./tech-doc.typ
 ```
 
 最小文档骨架：
@@ -82,7 +82,7 @@ typst compile --font-path /path/to/fonts main.typ main.pdf
 编译示例自检（输出放仓库外，保持仓库不含生成物）：
 
 ```bash
-TYPST_FONT_PATHS=/tmp/opencode/fonts typst compile example.typ /tmp/opencode/docs-write-example.pdf
+TYPST_FONT_PATHS=/tmp/opencode/fonts typst compile example.typ /tmp/opencode/tech-docs-example.pdf
 ```
 
 ## 3. 片段与用法

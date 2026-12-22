@@ -2,8 +2,7 @@
 
 ## 上游参考
 
-本仓库的 `tech-docs` 插件（`skills/docs-research`、`skills/docs-write`、
-`skills/docs-review` 及周边打包）是新的技术文档流程，灵感来自以下项目的流程结构：
+本仓库的统一 OpenCode 插件（`skills/tech-docs` 及周边打包）是新的技术文档流程，灵感来自以下项目的流程结构：
 
 - 项目：`academic-research-skills`（ARS）
 - 作者：Cheng-I Wu（GitHub：[Imbad0202](https://github.com/imbad0202)）
@@ -20,13 +19,14 @@
 技术文档 skills 使用中文重写，面向开发者技术写作，聚焦技术选型/方案对比报告与
 算法分析/评测长文。相对上游做法的改动包括：
 
-- 用三个 skills 替代学术论文、审稿人与流水线流程：`docs-research`、`docs-write`、
-  `docs-review`。
+- 用一个 `tech-docs` skill 覆盖调研（research）、写作（write）与评审（review）流程，
+  替代学术论文、审稿人与流水线流程。
 - 移除学术同行评审角色、APA/LaTeX 输出、期刊与系统综述流程，以及原有的
   Claude Code hooks。
 - 新增 Markdown + Mermaid 源流程，以及使用自维护薄模板和固定包版本的 Typst
   源流程。
-- 新增 OpenCode 插件打包，以及构建/检查脚本。
+- 新增论证卡、术语与图示约定表、图示契约与语义核对等面向技术文档的写作/评审规则。
+- 新增统一 OpenCode 插件打包，以及构建/检查脚本。
 
 本仓库未复制任何上游源码文本、脚本、模板或文档文件。新增 skills、参考文档、
 模板与打包代码按 `LICENSE` 中的 MIT License 授权。

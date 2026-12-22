@@ -29,7 +29,7 @@ test("parses enable switches and module options", () => {
     "skill-override": { enable: true },
     "newapi-provider": { enable: true, cache: false, providers: [] },
     "system-prompt-templates": { enable: false },
-    skills: { enable: true, inject: { "docs-write": false, "docs-research": true } },
+    skills: { enable: true, inject: { "tech-docs": false, "code-construction": true } },
     "opencode-local": { enable: false },
   })
   assert.deepEqual(warnings, [])
@@ -38,19 +38,19 @@ test("parses enable switches and module options", () => {
   assert.deepEqual(config["claude-mcp"].globalDirectories, ["~/.config/mcp"])
   assert.deepEqual(config["newapi-provider"].options, { cache: false, providers: [] })
   assert.equal(config["system-prompt-templates"].enable, false)
-  assert.deepEqual(config.skills.inject, { "docs-write": false, "docs-research": true })
+  assert.deepEqual(config.skills.inject, { "tech-docs": false, "code-construction": true })
   assert.equal(config["opencode-local"].enable, false)
 })
 
 test("invalid module fields keep previous valid values and warn", () => {
   const fallback = parseUnifiedConfig({
     "claude-mcp": { enable: true, readProject: false, globalDirectories: ["old"] },
-    skills: { enable: true, inject: { "docs-write": false } },
+    skills: { enable: true, inject: { "tech-docs": false } },
   }).config
   const { config, warnings } = parseUnifiedConfig(
     {
       "claude-mcp": { enable: "yes", readProject: "no", globalDirectories: [1], extra: true },
-      skills: { inject: { "docs-write": "no", "docs-review": false } },
+      skills: { inject: { "tech-docs": "no", "code-construction": false } },
       unknown: {},
     },
     fallback,
@@ -58,11 +58,11 @@ test("invalid module fields keep previous valid values and warn", () => {
   assert.equal(config["claude-mcp"].enable, true)
   assert.equal(config["claude-mcp"].readProject, false)
   assert.deepEqual(config["claude-mcp"].globalDirectories, ["old"])
-  assert.deepEqual(config.skills.inject, { "docs-write": false, "docs-review": false })
+  assert.deepEqual(config.skills.inject, { "tech-docs": false, "code-construction": false })
   assert.ok(warnings.some((warning) => warning.includes('"enable" must be a boolean')))
   assert.ok(warnings.some((warning) => warning.includes("unknown field \"extra\"")))
   assert.ok(warnings.some((warning) => warning.includes("unknown field \"unknown\"")))
-  assert.ok(warnings.some((warning) => warning.includes("inject.docs-write")))
+  assert.ok(warnings.some((warning) => warning.includes("inject.tech-docs")))
 })
 
 test("non-object root keeps previous configuration", () => {

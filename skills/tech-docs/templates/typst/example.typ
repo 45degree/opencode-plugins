@@ -8,7 +8,7 @@
 #show: tech-doc.with(
   title: "向量检索方案对比：HNSW、IVF-PQ 与 Flat",
   subtitle: "模板示例 · 示例数据均为虚构，仅用于演示版式与图表",
-  header: "docs-write · Typst 模板示例",
+  header: "tech-docs · Typst 模板示例",
 )
 
 #callout[
