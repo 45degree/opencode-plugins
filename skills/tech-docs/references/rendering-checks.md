@@ -4,7 +4,7 @@ v1 的检查在会话内运行，结果写入评审报告。检查范围包括 T
 
 ## Typst 源
 
-目标环境：Typst 0.15.1 + Noto CJK 字体。Typst 源必须运行 `typst compile` 并通过；编译失败按 BLOCKER 处理。
+目标环境：Typst 0.15.1 + 模板字体（英文 / 数字 Times New Roman，中文宋体 Songti SC，回退 Noto Serif CJK SC）。Typst 源必须运行 `typst compile` 并通过；编译失败按 BLOCKER 处理。
 
 ### 检查步骤
 
@@ -22,7 +22,7 @@ v1 的检查在会话内运行，结果写入评审报告。检查范围包括 T
    typst fonts
    ```
 
-   确认列出 Noto CJK 字体（例如 Noto Sans CJK SC、Noto Serif CJK SC 等模板所需字体）。缺少字体时显式报告未编译或跳过及原因。
+   确认列出 `Songti SC` 与 `Times New Roman`（Linux / CI 可为 `Noto Serif CJK SC` 回退；`diagram-style.typ` 的图表文字还可用 Noto Sans CJK SC）。缺少字体时显式报告未编译或跳过及原因。可用 `pdffonts main.pdf` 核对实际嵌入的是 `Songti*-SC` 与 `TimesNewRomanPS*`。
 
 3. 编译：
 
@@ -43,7 +43,7 @@ v1 的检查在会话内运行，结果写入评审报告。检查范围包括 T
 
 ### 缺失与失败处理
 
-- 缺少 `typst`、版本不是 0.15.1、缺少 Noto CJK 字体、缺少固定版本包或无法联网获取包：明确写「未编译 / 跳过」及原因，附修复建议或所需命令，不声称已出 PDF。
+- 缺少 `typst`、版本不是 0.15.1、缺少宋体或 Times New Roman 字体（且无可用回退）、缺少固定版本包或无法联网获取包：明确写「未编译 / 跳过」及原因，附修复建议或所需命令，不声称已出 PDF。
 - 编译失败：记为 BLOCKER，附错误摘要、文件与行号，作为 finding 或阻断项写入报告。
 - 不要在评审阶段自行大改模板或安装依赖；用户确认修订后再改源文件并重新编译。
 

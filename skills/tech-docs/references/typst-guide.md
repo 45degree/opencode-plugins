@@ -9,7 +9,7 @@
 | 组件 | 固定版本 / 要求 | 用途 |
 |---|---|---|
 | Typst CLI | 0.15.1 | 编译 `.typ` 与下载 Universe 包 |
-| 字体 | Noto Serif CJK SC、Noto Sans CJK SC | 正文衬线、标题与图表无衬线；通过 `TYPST_FONT_PATHS` 或 `--font-path` 传入 |
+| 字体 | Times New Roman、Songti SC（回退 Noto Serif CJK SC） | 英文 / 数字用 Times New Roman，中文用宋体 Songti SC；系统自带字体可直接用，也可通过 `TYPST_FONT_PATHS` 或 `--font-path` 传入 |
 | Lilaq | `@preview/lilaq:0.6.0` | 数据图（柱状图、折线图等）；MIT |
 | Fletcher | `@preview/fletcher:0.6.0` | 流程、架构、状态图；MIT，拉取 CeTZ 0.5.3（LGPL 传递依赖，已接受） |
 | algorithmic | `@preview/algorithmic:1.0.7` | 伪代码；MIT，可退回普通代码块 |
@@ -19,12 +19,13 @@
 
 ```bash
 typst --version
-typst fonts --font-path /path/to/fonts | grep -i "Noto.*CJK"
+typst fonts | grep -E "Songti SC|Times New Roman|Noto Serif CJK"
+typst fonts --font-path /path/to/fonts | grep -E "Songti|Times|Noto Serif CJK"
 ```
 
 环境提示：
 
-- 系统默认字体不含中文，未传字体路径会出现缺字或回退。
+- macOS 自带 `Songti SC` 与 `Times New Roman`；Linux / CI 若缺字体需安装对应字体（或用 `Noto Serif CJK SC` 回退），并通过 `--font-path` / `TYPST_FONT_PATHS` 传入，否则缺字或回退。
 - 包索引来自 packages.typst.org；首次编译自动下载并缓存到 `~/.cache/typst/packages/preview`。离线或网络不稳时先预热缓存；遇到 TLS EOF 或连接中断直接重试。
 - 所有 `#import` 必须写全版本号，例如 `@preview/lilaq:0.6.0`。
 
@@ -61,11 +62,15 @@ cp /path/to/skills/tech-docs/templates/typst/diagram-style.typ ./diagram-style.t
 
 模板提供：
 
-- A4 页面、页眉短线与页码、中文 Noto 字体栈。
-- 标题编号 `1.1`、三级标题样式、段间距。
+- A4 页面、页眉短线与页码；中文用宋体（`Songti SC`，回退 `Noto Serif CJK SC`），英文与数字用 `Times New Roman`（含行内 `raw` 标识符）。字体栈为 `("Times New Roman", "Songti SC", "Noto Serif CJK SC", "Noto Serif")`，不要改回 Noto Sans 黑体或单独给标题换字体。
+- 所有标题（含一级）与文档标题统一黑色 `ink`，不使用强调色；标题编号同样为黑色。强调色只留给表格上下线、callout 左边线等装饰。
+- 标题编号 `1.1`、三级标题字号 16 / 13 / 11 pt，统一字重 bold；段首缩进两字符（`first-line-indent: 2em, all: true`），段间距 1.05em、leading 0.95em。
+- 各级标题上下留白由模板统一设置（一级 2.0 / 1.1 em，二级 1.7 / 0.95 em，三级 1.5 / 0.85 em），不要手动加 `v(...)` 或覆盖 `block(above, below)`。
 - `callout` 摘要块、`hcell` 表头单元格、`toc()` 目录。
-- 表格 `figure` 的题注自动置于表格上方；代码块自动交给 codly 处理。
-- `diagram-style.typ` 提供统一配色、卡片节点与图表封装，按需导入。
+- 表格 `figure` 的题注自动置于表格上方；题注、表格单元格、列表项不继承首行缩进；代码块自动交给 codly 处理。
+- 表格默认套用 booktabs 风格：无竖线，顶线与底线为强调色粗线，表头行浅色底 + 强调色下划线，数据行浅灰斑马纹，9.2pt 字号与宽松单元格内边距。直接写 `table(...)` 即可生效，不要手动加 `stroke: 0.5pt` 网格线或 `inset: 4pt`，否则会覆盖模板样式。
+- 字体可用性先查：`typst fonts | grep -E "Songti SC|Times New Roman"`；系统缺字体时安装对应字体文件并通过 `TYPST_FONT_PATHS` 传入，不要悄悄换字体。可用 `pdffonts main.pdf` 核对实际嵌入的是 `Songti*-SC` 与 `TimesNewRomanPS*`。
+- `diagram-style.typ` 提供统一配色、卡片节点与图表封装，按需导入；其中图表文字沿用无衬线设置，正文、标题与题注仍按上面的字体栈。
 
 编译命令（在 `.typ` 所在目录）：
 
@@ -106,6 +111,18 @@ TYPST_FONT_PATHS=/tmp/opencode/fonts typst compile example.typ /tmp/opencode/tec
 ) <tab-results>
 
 @tab-results 给出三项指标；图为表数据配图时注明同源。
+```
+
+### 效果画面（`image` 对照图与测试图）
+
+**效果画面**用 `image` 放进 `figure`，把图片复制到输出目录（或写相对路径），caption 写清对比条件、裁切区域、指标与读图结论。效果画面至少 4 张、通常 4–8 张：同预算对照、参考 / 误差图、局部放大（小物件 / 薄物体 / 接触阴影）、规模或档位扫描等维度按 [explainer-template.md](explainer-template.md)「效果画面：自建 demo 与效果测试」选取。优先自建最小 demo 生成这些图（脚本与 `metrics.json` 留存），图注标明「自测 / 复现」；不能运行原引擎或没有实机截图不是跳过理由，算法机制能用 CPU 简化 demo 复现时就必须自建；仓库现成贴图只作补充，确实无法复现时才改用仓库截图并写清缺失维度。效果图缩到约 800–1000 px 宽并转成 JPEG（质量约 80）；单篇 PDF 控制在约 1.2 MB 以内，避免浏览器内嵌 PDF 打不开：
+
+```typst
+#figure(
+  image("images/demo_compare.jpg", width: 100%),
+  caption: [自测 / 复现（非仓库实机画面）：同一机位、同一样本数下 方法（左）与基线（右）的对照；观察点：接触阴影与间接光亮度。脚本 `demo.py`，480×320，参数见 `metrics.json`。],
+  alt: "左右并排的渲染对照：左图接触阴影更深、间接光更暖，右图较平。",
+) <fig-demo>
 ```
 
 ### 图表样式（diagram-style.typ）
@@ -260,7 +277,7 @@ def recall_at_k(hits, truth):
 | 正文 `Recall@10` 被解析为引用，报 label 不存在或编译失败 | Typst 把 `@` 当引用语法 | 正文与标题写 `Recall\@10`；代码块内不需要转义 |
 | `expected string or none, found content`（figure `alt`） | `alt:` 传了 `[...]` content 块 | 改成字符串：`alt: "图的内容描述"` |
 | `FnInline[...]` 显示成字面文本（algorithmic） | 未在括号调用内求值 | 写成 `Assign([$q_l$], FnInline[greedy-down][$v$])`；仍异常则退回代码块 |
-| 中文缺字、方框或回退字体 | 未提供 Noto CJK 字体路径 | 设置 `TYPST_FONT_PATHS` 或用 `--font-path` |
+| 中文缺字、方框或回退字体 | 未安装宋体 / Times New Roman 或缺字体路径 | `typst fonts | grep -E "Songti SC|Times New Roman"`；macOS 自带，Linux 安装对应字体或传入 `TYPST_FONT_PATHS` |
 | 首次编译下载包 TLS EOF / 超时 | packages.typst.org 网络问题 | 重试编译；预热 `~/.cache/typst/packages/preview` |
 | `file not found` 指向 `@preview/...` | 包未下载或缓存不完整 | 检查网络、版本号写全，重试 |
 | 找不到 `tech-doc.typ` 或 `diagram-style.typ` | 模板或样式模块未复制到文档目录 | 复制两个文件到文档目录；只用模板时移除 `diagram-style.typ` 的导入 |
@@ -272,7 +289,7 @@ def recall_at_k(hits, truth):
 - 未编译报告模板：
 
   ```text
-  未编译：<缺少 typst CLI / 缺少 Noto CJK 字体 / 包下载失败：具体错误>。
+  未编译：<缺少 typst CLI / 缺少宋体或 Times New Roman 字体 / 包下载失败：具体错误>。
   复现命令：TYPST_FONT_PATHS=/path/to/fonts typst compile main.typ main.pdf
   ```
 

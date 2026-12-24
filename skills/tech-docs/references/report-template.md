@@ -7,7 +7,7 @@
 ```md
 # 评审报告：<文档标题或文件名>
 
-- 模式：selection / evaluation / 结构 C（ADR/RFC）
+- 模式：selection / evaluation / explainer / 结构 C（ADR/RFC）
 - 源格式：Markdown / Typst
 - 文件与版本：<路径> @ <commit 或修改时间>
 - 评审范围：<全文或指定章节；单次评审范围>

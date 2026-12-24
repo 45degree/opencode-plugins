@@ -38,6 +38,7 @@
 |---|---|---|---|
 | `selection`（默认） | 结构 A：结论先行的技术选型报告、方案对比 | [selection-rubric.md](selection-rubric.md) | 重点查决策摘要、背景与非目标、硬门槛、基线、真实替代方案、对比表、取舍、成本、风险、回滚与重评条件 |
 | `evaluation` | 结构 B：算法分析、评测型长文 | [evaluation-rubric.md](evaluation-rubric.md) | 重点查评测协议可复现性、主结果与证据一致性、消融、负面结果、错误分析、机制解释、公平性与适用边界 |
+| `explainer` | 算法 / 机制原理讲解型技术报告 | [explainer-template.md](explainer-template.md) 的交付自检 | 重点查 why 与因果、术语 / 单位与源码一致、机制图数值走查、效果测试条件与覆盖（至少 4 张、4 类维度）、无问答或收尾章节、版式（黑色标题 / 宋体 + Times New Roman / 缩进 / 留白） |
 | 结构 C（无独立 mode） | 轻量 ADR/RFC、决策记录 | [adr-rfc-checklist.md](adr-rfc-checklist.md) | 只做轻量检查：元数据、上下文、候选方案、决策与理由、后果、确认与重评 |
 
 路由规则：
@@ -145,7 +146,7 @@
 
 ## 自动检查边界
 
-- **Typst 源**：必须运行 `typst compile`。目标环境为 Typst 0.15.1 与 Noto CJK 字体；缺少 `typst`、版本不符、缺字体或缺少固定版本包时，明确报告未编译或跳过及原因，给出修复命令，不得把未编译的 `.typ` 说成已出 PDF。编译失败按 BLOCKER 处理。
+- **Typst 源**：必须运行 `typst compile`。目标环境为 Typst 0.15.1 与模板字体：英文 / 数字 Times New Roman、中文宋体（Songti SC；回退 Noto Serif CJK SC / Noto CJK）；缺少 `typst`、版本不符、缺字体或缺少固定版本包时，明确报告未编译或跳过及原因，给出修复命令，不得把未编译的 `.typ` 说成已出 PDF。编译失败按 BLOCKER 处理。
 - **Markdown 源**：v1 只评审 `.md` 源码，不导出 PDF 或 HTML。不要使用 `mmdc` 验证 Mermaid 语法；由评审者按 rubric 人工核对每个 Mermaid 图的节点、边、方向、标签与正文一致性，并写明显式渲染风险。
 - **链接检查**：环境可访问或已有脚本时抽样执行；不可访问或未执行时写明跳过原因。不要求安装独立链接工具。
 - **代码示例**：环境允许时运行；不主动重跑完整 benchmark。
@@ -162,6 +163,7 @@
 
 - [selection-rubric.md](selection-rubric.md)：结构 A 选型报告门禁、对比表、证据与决策检查清单。
 - [evaluation-rubric.md](evaluation-rubric.md)：结构 B 评测长文的协议、结果、消融、机制、边界与公平性检查清单。
+- [explainer-template.md](explainer-template.md)：原理讲解型报告的章节模板、效果测试维度、版式要求与交付自检。
 - [adr-rfc-checklist.md](adr-rfc-checklist.md)：结构 C 轻量 ADR/RFC 检查清单。
 - [report-template.md](report-template.md)：严重度、finding 格式、证据核验表、报告摘要与确认修订流程。
 - [rendering-checks.md](rendering-checks.md)：Typst 编译命令与缺失处理、Markdown Mermaid 人工核对、链接、表格与图表检查。
