@@ -38,7 +38,7 @@
 |---|---|---|---|
 | `selection`（默认） | 结构 A：结论先行的技术选型报告、方案对比 | [selection-rubric.md](selection-rubric.md) | 重点查决策摘要、背景与非目标、硬门槛、基线、真实替代方案、对比表、取舍、成本、风险、回滚与重评条件 |
 | `evaluation` | 结构 B：算法分析、评测型长文 | [evaluation-rubric.md](evaluation-rubric.md) | 重点查评测协议可复现性、主结果与证据一致性、消融、负面结果、错误分析、机制解释、公平性与适用边界 |
-| `explainer` | 算法 / 机制原理讲解型技术报告 | [explainer-template.md](explainer-template.md) 的交付自检 | 重点查 why 与因果、术语 / 单位与源码一致、机制图数值走查、效果测试条件与覆盖（至少 4 张、4 类维度）、无问答或收尾章节、版式（黑色标题 / 宋体 + Times New Roman / 缩进 / 留白） |
+| `explainer` | 算法 / 机制原理讲解型技术报告 | [explainer-template.md](explainer-template.md) 的「交付自检」；[diagrams.md](diagrams.md) 第 8 节 | 按模板自检逐项核对：why 与因果、术语 / 单位与源码一致、机制图数值走查、效果测试、无问答或收尾章节、版式 |
 | 结构 C（无独立 mode） | 轻量 ADR/RFC、决策记录 | [adr-rfc-checklist.md](adr-rfc-checklist.md) | 只做轻量检查：元数据、上下文、候选方案、决策与理由、后果、确认与重评 |
 
 路由规则：
@@ -74,24 +74,7 @@
 
 建立证据核验表，覆盖关键决策断言、关键数字、对比表结论和抽样链接。每条记录位置、断言或数据、核验方式、状态和处理意见。
 
-| 状态 | 含义 | 处理 |
-|---|---|---|
-| 已确认 | 内部数据一致，或已对照可追溯来源、版本、日期与页面内容核实 | 保留 |
-| 不准确 | 与来源冲突，或文内数字、单位、版本、日期、结论互相矛盾 | 记为 finding，给出错误点、来源和改法；按影响定级 |
-| 无法证实 | 来源不可访问、实验无法复现、环境缺失或只有作者掌握原始数据 | 在报告与证据表中显式保留，写明原因；不得改写成事实或删除 |
-| 需作者确认 | 需要作者说明意图、口径、未公开数据或设计理由 | 进入「需作者回答」清单，等待作者回复 |
-
-评审四态与调研五态台账的映射：
-
-| 调研台账状态 | 评审四态 | 处理 |
-|---|---|---|
-| `已证实` | `已确认` | 保留；评审 `已确认` 对应台账 `已证实` |
-| `不准确` | `不准确` | 记为 finding，给出正确值与来源或改法 |
-| `无法证实` | `无法证实` | 保留在报告并说明对结论的影响 |
-| `需作者确认` | `需作者确认` | 进入「需作者回答」清单 |
-| `缺失` | `无法证实` | 说明列注明“缺失 / 未测”及收集计划，不得写为 `已确认` |
-
-评审报告使用四态；引用已有调研台账时保留原始五态记录，按上表映射，不把台账 `缺失` 行并入 `已确认`。
+证据核验表的状态使用评审四态（`已确认` / `不准确` / `无法证实` / `需作者确认`），含义、处理与调研五态台账的映射见[证据台账](evidence-ledger.md)「评审四态映射」。
 
 核验要求：
 
@@ -144,14 +127,9 @@
 - 更新报告：列出已应用项、复检结果、仍失败或跳过的检查、未解决风险与剩余 finding。不得把未编译或未运行的检查写成通过。
 - 完成标准：只改确认项；复检结果、仍失败或跳过的检查与未解决风险已写入报告。
 
-## 自动检查边界
+## 检查边界
 
-- **Typst 源**：必须运行 `typst compile`。目标环境为 Typst 0.15.1 与模板字体：英文 / 数字 Times New Roman、中文宋体（Songti SC；回退 Noto Serif CJK SC / Noto CJK）；缺少 `typst`、版本不符、缺字体或缺少固定版本包时，明确报告未编译或跳过及原因，给出修复命令，不得把未编译的 `.typ` 说成已出 PDF。编译失败按 BLOCKER 处理。
-- **Markdown 源**：v1 只评审 `.md` 源码，不导出 PDF 或 HTML。不要使用 `mmdc` 验证 Mermaid 语法；由评审者按 rubric 人工核对每个 Mermaid 图的节点、边、方向、标签与正文一致性，并写明显式渲染风险。
-- **链接检查**：环境可访问或已有脚本时抽样执行；不可访问或未执行时写明跳过原因。不要求安装独立链接工具。
-- **代码示例**：环境允许时运行；不主动重跑完整 benchmark。
-- **不引入**：Vale、markdownlint、CI、宿主插件 hook 或新的仓库门禁脚本。检查命令在会话内运行，结果写入评审报告。
-- **ARS hooks 取舍**：不移植 ARS 的 SessionStart 公告与 PreToolUse 写域守卫；本 skill 依靠提示词与人工确认控制写操作。
+检查命令、步骤、缺失处理与记录格式按 [rendering-checks.md](rendering-checks.md) 执行并写入报告。硬边界：Typst 源必须编译通过，失败按 BLOCKER 处理；Markdown 源只人工核对 Mermaid 并注明未渲染；不引入 Vale、markdownlint、CI、宿主插件 hook 或新的仓库门禁脚本。
 
 ## 交接
 
@@ -163,7 +141,7 @@
 
 - [selection-rubric.md](selection-rubric.md)：结构 A 选型报告门禁、对比表、证据与决策检查清单。
 - [evaluation-rubric.md](evaluation-rubric.md)：结构 B 评测长文的协议、结果、消融、机制、边界与公平性检查清单。
-- [explainer-template.md](explainer-template.md)：原理讲解型报告的章节模板、效果测试维度、版式要求与交付自检。
+- [explainer-template.md](explainer-template.md)：原理讲解型报告的章节模板、效果测试规则与交付自检。
 - [adr-rfc-checklist.md](adr-rfc-checklist.md)：结构 C 轻量 ADR/RFC 检查清单。
 - [report-template.md](report-template.md)：严重度、finding 格式、证据核验表、报告摘要与确认修订流程。
 - [rendering-checks.md](rendering-checks.md)：Typst 编译命令与缺失处理、Markdown Mermaid 人工核对、链接、表格与图表检查。

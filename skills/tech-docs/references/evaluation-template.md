@@ -2,7 +2,7 @@
 
 适用于算法、模型、检索方法、数据库或推理引擎的性能与质量对比，需要展示机制、实验协议、主结果、消融与适用边界。面向开发者读者，可按 Markdown（Mermaid）或 Typst 交付。
 
-写作顺序：先定问题、评测协议与主结果表，再写机制、消融与边界。全文统一方法名、指标定义、环境与单位。写前按 [writing-workflow.md](writing-workflow.md) 完成论证卡与[术语与图示约定表](terminology-ledger.md)；有机制、评测流程或数据对比时，按 [diagrams.md](diagrams.md) 在大纲先列图表计划与图示契约，默认至少 1 张结构/机制图。
+写作顺序：先定问题、评测协议与主结果表，再写机制、消融与边界。全文统一方法名、指标定义、环境与单位。写前按 [writing-workflow.md](writing-workflow.md) 完成论证卡与[术语与图示约定表](terminology-ledger.md)；有机制、评测流程或数据对比时，按 [diagrams.md](diagrams.md) 在大纲先列图表计划与图示契约。
 
 ## 1. 标题与摘要
 

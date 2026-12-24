@@ -70,6 +70,7 @@ cp /path/to/skills/tech-docs/templates/typst/diagram-style.typ ./diagram-style.t
 - 表格 `figure` 的题注自动置于表格上方；题注、表格单元格、列表项不继承首行缩进；代码块自动交给 codly 处理。
 - 表格默认套用 booktabs 风格：无竖线，顶线与底线为强调色粗线，表头行浅色底 + 强调色下划线，数据行浅灰斑马纹，9.2pt 字号与宽松单元格内边距。直接写 `table(...)` 即可生效，不要手动加 `stroke: 0.5pt` 网格线或 `inset: 4pt`，否则会覆盖模板样式。
 - 字体可用性先查：`typst fonts | grep -E "Songti SC|Times New Roman"`；系统缺字体时安装对应字体文件并通过 `TYPST_FONT_PATHS` 传入，不要悄悄换字体。可用 `pdffonts main.pdf` 核对实际嵌入的是 `Songti*-SC` 与 `TimesNewRomanPS*`。
+- 不要在正文另设字体、标题颜色、标题间距或首行缩进；图内文字沿用这套字体（CeTZ `canvas` / `content` 默认继承正文）。机制图不要导入 `diagram-style.typ` 的无衬线卡片。
 - `diagram-style.typ` 提供统一配色、卡片节点与图表封装，按需导入；其中图表文字沿用无衬线设置，正文、标题与题注仍按上面的字体栈。
 
 编译命令（在 `.typ` 所在目录）：
@@ -115,7 +116,10 @@ TYPST_FONT_PATHS=/tmp/opencode/fonts typst compile example.typ /tmp/opencode/tec
 
 ### 效果画面（`image` 对照图与测试图）
 
-**效果画面**用 `image` 放进 `figure`，把图片复制到输出目录（或写相对路径），caption 写清对比条件，注明裁切区域、指标与读图结论。效果画面至少 4 张、通常 4–8 张，覆盖同预算对照和参考或误差图，也覆盖局部放大与档位扫描等维度。局部放大可选小物件、薄物体或接触阴影。具体维度按 [explainer-template.md](explainer-template.md)「效果画面：自建 demo 与效果测试」选取。优先自建最小 demo 生成这些图（脚本与 `metrics.json` 留存），图注标明「自测 / 复现」。不能运行原引擎或没有实机截图不是跳过理由，算法机制能用 CPU 简化 demo 复现时就必须自建。仓库现成贴图只作补充，确实无法复现时才改用仓库截图并写清缺失维度。效果图缩到约 800–1000 px 宽并转成 JPEG（质量约 80）。单篇 PDF 控制在约 1.2 MB 以内，避免浏览器内嵌 PDF 打不开：
+效果画面的数量、测试条件、测试维度、自建 demo 与图注内容按 [explainer-template.md](explainer-template.md)「效果画面：自建 demo 与效果测试」；本节只列 Typst 排版与文件要求：
+
+- 用 `image` 放进 `figure`，把图片复制到输出目录或写相对路径；`caption` 写清测试条件与读图结论，`alt` 描述画面，正文用 `@label` 引用。
+- 效果图缩到约 800–1000 px 宽并转成 JPEG（质量约 80）；单篇 PDF 控制在约 1.2 MB 以内。审阅页把 PDF 以 base64 数据 URI 内嵌进 HTML，单篇 PDF 超过约 2 MB 时浏览器可能加载不出。
 
 ```typst
 #figure(

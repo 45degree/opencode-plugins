@@ -4,46 +4,17 @@ v1 的检查在会话内运行，结果写入评审报告。检查范围包括 T
 
 ## Typst 源
 
-目标环境：Typst 0.15.1 + 模板字体（英文 / 数字 Times New Roman，中文宋体 Songti SC，回退 Noto Serif CJK SC）。Typst 源必须运行 `typst compile` 并通过；编译失败按 BLOCKER 处理。
+环境、模板、固定版本包、字体、编译命令与排错按 [typst-guide.md](typst-guide.md) 第 1–2 节；评审时实际运行检查并记录结果，不只读命令。
 
 ### 检查步骤
 
-1. 查版本：
-
-   ```sh
-   typst --version
-   ```
-
-   期望输出包含 `typst 0.15.1`。缺少 `typst` 或版本不符时，记录实际结果，不把未编译的 `.typ` 说成已出 PDF。
-
-2. 查字体：
-
-   ```sh
-   typst fonts
-   ```
-
-   确认列出 `Songti SC` 与 `Times New Roman`（Linux / CI 可为 `Noto Serif CJK SC` 回退；`diagram-style.typ` 的图表文字还可用 Noto Sans CJK SC）。缺少字体时显式报告未编译或跳过及原因。可用 `pdffonts main.pdf` 核对实际嵌入的是 `Songti*-SC` 与 `TimesNewRomanPS*`。
-
-3. 编译：
-
-   ```sh
-   mkdir -p build
-   typst compile path/to/doc.typ build/doc.pdf
-   ```
-
-   模板或项目已有输出路径时沿用项目约定。记录退出码、stderr 摘要与是否生成 PDF；有警告也写入报告。
-
-4. 检查输出：
-
-   - 编译通过后确认 PDF 文件存在，图表、图题、交叉引用和目录正常。
-   - 打开 PDF 查看页数与关键页面；环境有 `pdftoppm` 时抽查渲染图，检查裁切、重叠、断页、缺字与图例遮挡。
-   - 检查源文件中的包导入是否写全固定版本（如 Lilaq、Fletcher/CeTZ、algorithmic、codly）；缺包、离线无法获取或版本未固定时记录原因。
-   - 图表是否有 caption、label、读图要点或替代说明，正文引用是否与图一致；图示契约中的格子数量、采样位置、箭头方向、坐标与通道语义是否与算法/源码一致。
-   - 术语、记号、单位与视觉约定是否跨正文、图注、alt、图示和表格一致。
+1. 按 typst-guide.md 第 1 节检查 `typst --version`（0.15.1）与 `typst fonts`（含模板字体，缺字体时按该节处理），记录实际版本与字体结果；可用 `pdffonts main.pdf` 核对嵌入字体。
+2. 在文档目录按 typst-guide.md 第 2 节编译；模板或项目已有输出路径时沿用项目约定。记录命令、退出码、stderr 摘要与是否生成 PDF；有警告也写入报告。
+3. 编译通过后打开 PDF 查看页数与关键页面，有 `pdftoppm` 时抽查渲染图：确认图表、图题、交叉引用和目录正常，无裁切、重叠、断页、缺字与图例遮挡；核对固定版本包导入、caption/label/alt 与正文引用、图示契约和术语约定。
 
 ### 缺失与失败处理
 
-- 缺少 `typst`、版本不是 0.15.1、缺少宋体或 Times New Roman 字体（且无可用回退）、缺少固定版本包或无法联网获取包：明确写「未编译 / 跳过」及原因，附修复建议或所需命令，不声称已出 PDF。
+- 缺少 `typst`、版本不是 0.15.1、缺少模板字体且无可用回退、缺少固定版本包或无法联网获取包：按 typst-guide.md 的未编译报告写明「未编译 / 跳过」及原因与复现命令，不声称已出 PDF。
 - 编译失败：记为 BLOCKER，附错误摘要、文件与行号，作为 finding 或阻断项写入报告。
 - 不要在评审阶段自行大改模板或安装依赖；用户确认修订后再改源文件并重新编译。
 
