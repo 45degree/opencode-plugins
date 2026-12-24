@@ -43,7 +43,7 @@
 - `selection`：多轮硬门槛筛选或淘汰用筛选流程图；有目标架构、关键调用链或部署变化画架构/机制图；迁移、灰度、回滚有阶段或分支画实施流程图或状态图。有可靠指标数据且用 Typst 时，对比总表默认配主结果数据图。
 - `evaluation`：机制/方法谱系画机制图或数据流图；评测协议含阶段、分支、数据切分或离线与在线验证回路时画流程图或时序图；错误分析有稳定分类时画归因树或决策图；主结果有可靠数据且用 Typst 时配 Lilaq 主结果图。
 
-算法图、像素网格图、架构图与状态图在绘制前填**图示契约**；流程图和简单结构图至少写清节点与边的来源。
+绘制机制图或状态图之前先填**图示契约**，覆盖算法图、像素网格图和架构图；流程图和简单结构图至少写清节点与边的来源。
 
 | 契约项 | 要写清的内容 |
 |---|---|
@@ -160,7 +160,7 @@ flowchart LR
 
 ## 8. `explainer` 模式：算法讲解图与效果测试图
 
-`explainer` 模式的图服务于「把算法原理讲给小白」。判断图是否合格的唯一问题：**一个没听过这个算法的读者，能否只凭这张图看懂算法在这一步做什么、为什么这么做？** 只是把几个名词放进方框再用箭头连起来，不合格。
+`explainer` 模式的图服务于「把算法原理讲给小白」。判断图是否合格只有一个标准。**没听过这个算法的读者，能否只凭这张图看懂算法在这一步做什么、为什么这么做？** 只是把几个名词放进方框再用箭头连起来，不合格。
 
 ### 不算讲解图的三种反例
 
@@ -232,4 +232,4 @@ flowchart LR
 
 ## 11. 方法来源
 
-本指南的中文规则综合改写了 MIT 参考 skill 的做法：Timonwa `technical-writing-skills` 的 `docs-images-and-diagrams`（图是否有必要、读者收益、结构图布局、alt/caption、维护），K-Dense `scientific-visualization` / `scientific-toolkit-skill`（数据图的证据与可复现、误差条与样本量、色盲友好与冗余编码、灰度检查），以及 Nature `nature-figure`、ARIS `paper-figure`（hero figure、渲染后检查、图示语义与源码一致）。本仓库不引入截图/录屏流程或位图生成工具。
+本指南的中文规则综合改写了 MIT 参考 skill 的做法：Timonwa `technical-writing-skills` 的 `docs-images-and-diagrams` 涉及图是否有必要，图能给读者什么收益，以及结构图布局与 alt/caption。K-Dense `scientific-visualization` 与 `scientific-toolkit-skill` 提供数据图的证据与可复现、误差条与样本量以及色盲友好编码，并做灰度检查。Nature `nature-figure` 与 ARIS `paper-figure` 则涵盖 hero figure 的选取、渲染后检查，以及图示语义与源码一致。本仓库不引入截图/录屏流程或位图生成工具。

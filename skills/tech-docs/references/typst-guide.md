@@ -115,7 +115,7 @@ TYPST_FONT_PATHS=/tmp/opencode/fonts typst compile example.typ /tmp/opencode/tec
 
 ### 效果画面（`image` 对照图与测试图）
 
-**效果画面**用 `image` 放进 `figure`，把图片复制到输出目录（或写相对路径），caption 写清对比条件、裁切区域、指标与读图结论。效果画面至少 4 张、通常 4–8 张：同预算对照、参考 / 误差图、局部放大（小物件 / 薄物体 / 接触阴影）、规模或档位扫描等维度按 [explainer-template.md](explainer-template.md)「效果画面：自建 demo 与效果测试」选取。优先自建最小 demo 生成这些图（脚本与 `metrics.json` 留存），图注标明「自测 / 复现」；不能运行原引擎或没有实机截图不是跳过理由，算法机制能用 CPU 简化 demo 复现时就必须自建；仓库现成贴图只作补充，确实无法复现时才改用仓库截图并写清缺失维度。效果图缩到约 800–1000 px 宽并转成 JPEG（质量约 80）；单篇 PDF 控制在约 1.2 MB 以内，避免浏览器内嵌 PDF 打不开：
+**效果画面**用 `image` 放进 `figure`，把图片复制到输出目录（或写相对路径），caption 写清对比条件，注明裁切区域、指标与读图结论。效果画面至少 4 张、通常 4–8 张，覆盖同预算对照和参考或误差图，也覆盖局部放大与档位扫描等维度。局部放大可选小物件、薄物体或接触阴影。具体维度按 [explainer-template.md](explainer-template.md)「效果画面：自建 demo 与效果测试」选取。优先自建最小 demo 生成这些图（脚本与 `metrics.json` 留存），图注标明「自测 / 复现」。不能运行原引擎或没有实机截图不是跳过理由，算法机制能用 CPU 简化 demo 复现时就必须自建。仓库现成贴图只作补充，确实无法复现时才改用仓库截图并写清缺失维度。效果图缩到约 800–1000 px 宽并转成 JPEG（质量约 80）。单篇 PDF 控制在约 1.2 MB 以内，避免浏览器内嵌 PDF 打不开：
 
 ```typst
 #figure(
@@ -170,7 +170,7 @@ TYPST_FONT_PATHS=/tmp/opencode/fonts typst compile example.typ /tmp/opencode/tec
 
 ### Lilaq 0.6.0：折线图
 
-趋势与权衡数据画折线图时，x 轴用数值，颜色、标记与图例同时编码；手动指定少量 y 轴刻度，避免自动刻度拥挤。只能用证据台账中的实测或引用数据；没有数据就给表或验证计划。
+趋势与权衡数据画折线图时，x 轴用数值，颜色、标记与图例同时编码。手动指定少量 y 轴刻度，避免自动刻度拥挤。只能用证据台账中的实测或引用数据。没有数据就给表或验证计划。
 
 ```typst
 #import "@preview/lilaq:0.6.0" as lq
@@ -198,7 +198,7 @@ TYPST_FONT_PATHS=/tmp/opencode/fonts typst compile example.typ /tmp/opencode/tec
 
 ### Fletcher 0.6.0：流程 / 架构图
 
-`flow(...)` 统一间距、边线、箭头与圆角；`dnode(...)` 用 `tone` 选择语义色，可写标题与副标题。先规划主路径，再补分支；单图优先 5–9 个主要节点。
+`flow(...)` 统一间距、边线与箭头样式，并统一圆角。`dnode(...)` 用 `tone` 选择语义色，可写标题与副标题。先规划主路径，再补分支。单图优先 5–9 个主要节点。
 
 ```typst
 #figure(
@@ -216,7 +216,7 @@ TYPST_FONT_PATHS=/tmp/opencode/fonts typst compile example.typ /tmp/opencode/tec
 ) <fig-flow>
 ```
 
-`tone` 可用 `blue`、`teal`、`amber`、`slate`；同色同义跨图一致。需要自定义节点时继续用 `dnode`，位置坐标与分组布局按 Fletcher 语法；不要为每张图重复设置颜色、圆角与字号。
+`tone` 可用 `blue`、`teal`、`amber`、`slate`。同色同义跨图一致。需要自定义节点时继续用 `dnode`，位置坐标与分组布局按 Fletcher 语法。不要为每张图重复设置颜色、圆角与字号。
 
 `Fletcher` 依赖 CeTZ 0.5.3，后者为 LGPL-3.0-or-later；该传递依赖已接受，无需额外配置。
 
